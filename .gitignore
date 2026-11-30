@@ -1,0 +1,7 @@
+.DS_Store
+Portion.app/Contents/MacOS/
+Portion.app/Contents/_CodeSignature/
+*.bundle
+journal.json
+journal.lock
+reference.json

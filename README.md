@@ -1,0 +1,53 @@
+# Portion
+
+Portion is a free local meal journal for macOS. Each macOS user has a separate product library, set of goals, and meal history.
+
+## Run on your Mac
+
+If you already have the built app, double-click **Portion.app** in Finder. To build a clone, install Apple’s Command Line Tools with `xcode-select --install` if needed. Run this command in the cloned folder, then open the app in Finder.
+
+```sh
+./build.command
+```
+
+The app uses AppKit and WebKit. It has been built and tested on Apple Silicon. Meal logging and Fill calories work without an AI installation. To enable the local AI, install [Homebrew](https://brew.sh/), then run:
+
+```sh
+brew install llama.cpp ollama
+ollama serve
+```
+
+If Ollama is already running, skip the server command. In another Terminal run `ollama pull qwen3:8b` once. The model download takes several gigabytes. You can stop the Ollama server after the download. Portion reads the local model directly.
+
+## Using Portion
+
+- **Product library** stores your package price in euros, net weight in grams, and label values per 100 g. Enter label calories when available. Leaving calories blank uses 4 kcal/g for protein and carbohydrate and 9 kcal/g for fat. The four starter products have example prices.
+- **Meal builder** lets you drag sliders or enter exact weights. The initial breakfast is an unsaved example. Give a meal a name and date, then choose **Save meal**.
+- **Meal history** stores a copy of each ingredient, price and nutrient profile at the time of logging. Expand a meal to see its ingredients or remove an incorrect entry.
+- **Nutrition assistant** uses your Mac’s existing Qwen3 8B weights and llama.cpp installation. Choose a history period, review the vitamin and mineral table, and ask questions. The first reply can take a few minutes. Follow-up questions share the current conversation until you change the period or quit.
+
+### Incomplete nutrition labels
+
+Open **Product library → New product → Estimate macros from an incomplete label**. Enter the name and any known details in English or Lithuanian. For example, enter *Malta kiauliena* with *Riebalų mažiau nei 10 %, žalia*. You can also enter known macros in their individual fields. Select **Estimate macros with local AI** and review the assumption, estimated macros and calories per 100 g. Enter your pack weight and price and select **Add estimated product to library**. Estimated products stay marked in the library and meal history.
+
+### Fill calories
+
+Open **Fill calories**, enter your daily kcal and protein goals, and save them. After logging meals, press **Fill calories** to see a cooked and a quick option made with foods in your library. Each shows ingredient weights, preparation, price and the difference from each goal after eating it. Choose **Log this meal** to save one option for today. This uses the Mac’s local calendar date and counts only saved meals.
+
+The planner searches practical portions in 1–10 g increments. If today's goals or the available foods prevent a close match, check the displayed shortfall or excess. If a meal type cannot be assembled, the app lists the ingredients it needs. In a product’s editor, **Use in meal suggestions** lets you classify an unfamiliar brand or Lithuanian food name.
+
+## Food references
+
+The app includes 29 offline food profiles. In a product’s editor, **Suggest match with local AI** compares its name with reference foods. Check the preparation and fortification before saving. The selected profile supplies estimated amounts for up to 19 vitamins and minerals. Unmatched foods can still be logged.
+
+**Download full food table** in the library retrieves a public English-language catalog and caches it on your Mac. This optional download sends a request for the same file for every user. Product names, meals and questions stay on the device. Source: [Norwegian Food Composition Table](https://www.matvaretabellen.no/en/api/).
+
+Nutrient averages use days with at least one logged meal. Coverage shows how many ingredient portions have a value for each nutrient. A known zero counts toward coverage. Partial days, generic food matches and incomplete nutrient data limit interpretation. Comparisons use adult food-label reference values from [Regulation (EU) 1169/2011, Annex XIII](https://www.legislation.gov.uk/eur/2011/1169/annex/XIII/adopted/data.xht). A food log alone cannot establish a deficiency.
+
+## Local files
+
+Products and meals are stored in `~/Library/Application Support/Portion/journal.json`. To back up your history, quit Portion and copy that file. Chat is kept in memory while the app is open.
+
+The local AI reads the installed `qwen3:8b` model under `~/.ollama/models` and runs Homebrew’s `llama-completion` in offline mode. It requires no API key or running Ollama server.
+
+A source clone includes only the app code, starter foods and reference data. Your journal, settings and AI model live outside the repository.
