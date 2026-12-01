@@ -60,67 +60,74 @@ function dayBalance(meals,goals,date) {
   return {count:logged.length,eaten,kcal:goals.kcal-eaten.kcal,protein:goals.protein-eaten.protein};
 }
 
-// A portion dominated by another choice of the same role can never lower a
-// recipe's energy. The remaining options increase in both protein and kcal.
-function efficientPortions(choices) {
-  choices.sort((a,b)=>b.protein-a.protein || a.kcal-b.kcal);
-  const frontier=[];
-  let lowest=Infinity;
-  for(const choice of choices) {
-    if(choice.kcal>=lowest) continue;
-    frontier.push(choice);
-    lowest=choice.kcal;
-  }
-  return frontier.reverse();
+// Each offer already covers the missing protein. Prefer a portion within the
+// remaining calorie budget, then the smallest calorie gap and protein excess.
+function compareOffers(a,b,budget) {
+  const aOver=a.kcal>budget+1e-8, bOver=b.kcal>budget+1e-8;
+  if(aOver!==bOver) return aOver?1:-1;
+  const energy=aOver?a.kcal-b.kcal:b.kcal-a.kcal;
+  return Math.abs(energy)>1e-8 ? energy : a.protein-b.protein;
 }
 
 function suggestMeals(products,balance) {
-  const target=balance.protein;
+  const target=Math.max(0,balance.protein), budget=balance.kcal;
   const best={}, buckets={};
-  if(target<=0) return best;
+  if(target<=1e-10 && budget<=1e-8) return best;
+
+  // With the other ingredients fixed, the best weight either fills the
+  // calorie budget from below or is the first step that supplies enough protein.
+  function fittingGrams(product,min,max,step,kcal,protein) {
+    const missing=Math.max(0,target-protein);
+    if(missing>1e-10 && product.protein===0) return null;
+    const needed=product.protein>0 ? missing*100/product.protein : 0;
+    const first=Math.max(0,Math.ceil((needed-min)/step-1e-10));
+    const last=Math.floor((max-min)/step);
+    if(first>last) return null;
+    const byEnergy=product.kcal>0 ? Math.floor(((budget-kcal)*100/product.kcal-min)/step+1e-10) : first;
+    return min+step*Math.max(first,Math.min(last,byEnergy));
+  }
+
   for(const product of products) {
     if(product.role==='other' || !Number.isFinite(product.protein) || product.protein<0 ||
-       !Number.isFinite(product.kcal) || product.kcal<0) continue;
+       !Number.isFinite(product.kcal) || product.kcal<0 || (!product.kcal && !product.protein)) continue;
     const role=productRole(product);
-    if(product.protein>0) {
-      const grams=Math.max(1,Math.ceil(target*100/product.protein-1e-10));
-      const kcal=grams*product.kcal/100;
-      if(grams<=100000 && (!best.product || kcal<best.product.kcal)) {
-        const method=role==='powder'?'Mix with water.':'';
-        best.product={recipe:{name:product.name,method},kcal,items:[{product,grams}]};
-      }
+    const range=portionRange(role,product);
+    // Keep a standalone protein top-up available above the usual serving
+    // range. Additional calories can come from the side dishes in a meal.
+    const needed=product.protein>0?Math.ceil(target*100/product.protein-1e-10):0;
+    const max=Math.min(100000,Math.max(needed,range?range[1]:product.pack || 100));
+    const grams=fittingGrams(product,1,max,1,0,0);
+    if(grams!==null) {
+      const offer={recipe:{name:product.name,method:role==='powder'?'Mix with water.':''},
+        kcal:grams*product.kcal/100,protein:grams*product.protein/100,items:[{product,grams}]};
+      if(!best.product || compareOffers(offer,best.product,budget)<0) best.product=offer;
     }
-    if(role==='other') continue;
-    const [min,max,step]=portionRange(role,product);
-    const choices=buckets[role] ||= [];
-    for(let grams=min;grams<=max;grams+=step) {
-      choices.push({product,grams,kcal:product.kcal*grams/100,protein:product.protein*grams/100});
-    }
+    if(range) (buckets[role] ||= []).push({product,range});
   }
-  for(const role of Object.keys(buckets)) buckets[role]=efficientPortions(buckets[role]);
+
   for(const recipe of recipes) {
-    if(recipe.roles.some(role=>!buckets[role])) continue;
     const groups=recipe.roles.map(role=>buckets[role]);
+    if(groups.some(group=>!group)) continue;
     const items=[];
     function search(index,kcal,protein) {
-      if(best[recipe.kind] && kcal>=best[recipe.kind].kcal) return;
-      const group=groups[index];
-      if(index===groups.length-1) {
-        // Find the least-energy final ingredient that closes the protein gap.
-        let low=0, high=group.length;
-        while(low<high) {
-          const mid=Math.floor((low+high)/2);
-          if(protein+group[mid].protein+1e-10>=target) high=mid; else low=mid+1;
+      // Additional ingredients cannot improve an existing offer if this
+      // partial meal already exceeds both its energy and the day's budget.
+      const current=best[recipe.kind];
+      if(current && kcal>budget && kcal>current.kcal) return;
+      for(const {product,range:[min,max,step]} of groups[index]) {
+        if(index===groups.length-1) {
+          const grams=fittingGrams(product,min,max,step,kcal,protein);
+          if(grams===null) continue;
+          const offer={kcal:kcal+grams*product.kcal/100,protein:protein+grams*product.protein/100};
+          if(!best[recipe.kind] || compareOffers(offer,best[recipe.kind],budget)<0)
+            best[recipe.kind]={...offer,recipe,items:[...items,{product,grams}]};
+        } else {
+          for(let grams=min;grams<=max;grams+=step) {
+            items.push({product,grams});
+            search(index+1,kcal+grams*product.kcal/100,protein+grams*product.protein/100);
+            items.pop();
+          }
         }
-        const last=group[low];
-        if(last && (!best[recipe.kind] || kcal+last.kcal<best[recipe.kind].kcal))
-          best[recipe.kind]={recipe,kcal:kcal+last.kcal,items:[...items,last]};
-        return;
-      }
-      for(const choice of group) {
-        items.push(choice);
-        search(index+1,kcal+choice.kcal,protein+choice.protein);
-        items.pop();
       }
     }
     search(0,0,0);

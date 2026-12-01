@@ -1,7 +1,7 @@
 let proteinSuggestionsOpen=false;
 function openProteinPlanner(){ proteinSuggestionsOpen=true; navigate('goals'); }
 function goalsView() {
-  const today=dateKey(), goals=state.goals;
+  const renderedState=state, today=dateKey(), goals=state.goals;
   const balance=goals ? dayBalance(journalMeals(state),goals,today) : null;
   const amount=(n,unit)=>fmt(Math.abs(Math.round(n*10)/10))+' '+unit;
   function difference(n,unit) {
@@ -24,14 +24,12 @@ function goalsView() {
     } catch(err){notify(err.message)}
   };
   if(!balance)return;
-  $('fill').onclick=()=>{
-    if(today!==dateKey()){goalsView();return}
+  function showOffers(){
     const options=$('options');
-    proteinSuggestionsOpen=true;
-    if(balance.protein<=1e-10){options.textContent='You’ve reached today’s protein goal.';return}
+    if(balance.protein<=1e-10 && balance.kcal<=1e-8){options.textContent='You’ve reached both daily goals.';return}
     const found=suggestMeals(state.products,balance);
-    const titles={product:'Lowest-calorie product',cooked:'Cooked meal',simple:'Quick meal'};
-    const kinds=Object.keys(found).sort((a,b)=>found[a].kcal-found[b].kcal);
+    const titles={product:found.product?.kcal>balance.kcal?'Lowest-calorie product':'Library product',cooked:'Cooked meal',simple:'Quick meal'};
+    const kinds=Object.keys(found).sort((a,b)=>compareOffers(found[a],found[b],balance.kcal));
     if(!kinds.length){options.textContent='No eligible portion reaches the target. Check the protein values and suggestion settings in your product library.';return}
     options.innerHTML=kinds.map(kind=>{
       const option=found[kind], title=titles[kind];
@@ -50,6 +48,22 @@ function goalsView() {
       try{await commit({...state,meals:[meal,...state.meals]});goalsView();notify('Meal logged. Today’s balance is updated.')}
       catch(err){notify(err.message)}
     });
+  }
+  const fill=$('fill');
+  fill.onclick=async()=>{
+    if(saving || fill.disabled)return;
+    const base=state;
+    fill.disabled=true;
+    try {
+      const latest=await rpc('load');
+      if(!fill.isConnected || saving)return;
+      if(state===base && latest && latest.revision!==base.revision) applyJournal(latest);
+      proteinSuggestionsOpen=true;
+      if(state!==renderedState || today!==dateKey()) goalsView();
+      else showOffers();
+      $('options')?.scrollIntoView({block:'start'});
+    } catch(err){notify(err.message)}
+    finally{fill.disabled=false}
   };
-  if(proteinSuggestionsOpen) $('fill').click();
+  if(proteinSuggestionsOpen) showOffers();
 }
