@@ -66,6 +66,8 @@ Open **Product library → New product → Estimate macros from an incomplete la
 
 Open **Fill protein**, enter your daily kcal and protein goals, and save them. Press **Fill protein** to recalculate offers from today’s saved meals and your product library. With calories left, offers that cover the remaining protein and come closest to the calorie goal from below appear first. Equal-calorie options favor less excess protein. When covering protein requires going over calories, the smallest surplus comes first. If protein is already covered, the planner can fill the remaining calories. Choose **Log this portion** or **Log this meal** to save it.
 
+Meal names and preparation instructions use the selected library products. If a standalone portion leaves calories available, the planner also tries a smaller portion with a compatible side from your library.
+
 Set **Use in meal suggestions** in a product’s editor to assign it a recipe role or exclude it. The planner also detects common foods by name, including curd and varškė.
 
 ## Food references

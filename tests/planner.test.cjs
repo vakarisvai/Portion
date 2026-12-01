@@ -79,3 +79,47 @@ test('pressing Fill protein loads the latest journal and brings the recalculated
   assert.match(get('options').innerHTML,/^<section[^>]*><small>Cooked meal/);
   assert.ok(scrolled);
 });
+
+test('meal names and preparation use the selected library products', () => {
+  const foods=[food('Curd',98,19),food('Oats',352,14.9)];
+  const bowl=planner.suggestMeals(foods,{kcal:1045.6,protein:54.83}).simple;
+  assert.equal(bowl.recipe.name,'Curd & Oats');
+  assert.match(bowl.recipe.method,/Oats.*Curd/);
+  assert.doesNotMatch(bowl.recipe.method,/yogurt/i);
+  const alternatives=[food('Skyr',63,11,'yogurt'),food('Rye flakes',330,10,'oats')];
+  const other=planner.suggestMeals(alternatives,{kcal:350,protein:30}).simple;
+  assert.equal(other.recipe.name,'Skyr & Rye flakes');
+  assert.match(other.recipe.method,/Rye flakes.*Skyr/);
+});
+
+test('salmon and a saved starch replace the short standalone offer and can be logged together', async () => {
+  const salmon=food('Salmon',240,15), pasta=food('Pasta',370,13);
+  const foods=[salmon,pasta,food('Curd',98,19),food('Oats',352,14.9)];
+  const state={goals:{kcal:1045.6,protein:54.83},products:foods,meals:[]};
+  const elements={}, buttons=[];
+  const get=id=>elements[id]??={isConnected:true,querySelectorAll:()=>buttons};
+  const ctx=vm.createContext({main:{},$:get,state,saving:false,fmt:String,esc:String,header:()=>'',money:String,
+    notify:()=>{},uid:()=>'meal1',commit:async next=>{ctx.state=next}});
+  for(const name of ['nutrition','planner','goals'])
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../Portion.app/Contents/Resources',name+'.js'),'utf8'),ctx);
+  const offers=ctx.suggestMeals(foods,state.goals);
+  const pairs=Object.entries(offers).filter(([,offer])=>offer.recipe.name==='Salmon & Pasta');
+  assert.equal(pairs.length,1);
+  assert.equal(offers.product,undefined);
+  const [kind,pair]=pairs[0];
+  assert.equal(pair.kcal,1045.6);
+  assert.equal(pair.protein,56.44);
+  buttons.push({dataset:{log:kind},isConnected:true});
+  vm.runInContext('proteinSuggestionsOpen=true; goalsView()',ctx);
+  assert.match(get('options').innerHTML,/300 g Salmon/);
+  assert.match(get('options').innerHTML,/88 g Pasta/);
+  await buttons[0].onclick();
+  const meal=ctx.state.meals[0];
+  assert.equal(meal.name,'Salmon & Pasta');
+  assert.equal(meal.items.length,2);
+  assert.equal(meal.items[0].product,salmon);
+  assert.equal(meal.items[1].product,pasta);
+  assert.equal(ctx.totals(meal.items).kcal,1045.6);
+  const excluded=ctx.suggestMeals([salmon,{...pasta,role:'other'}],state.goals);
+  assert.deepEqual(Object.keys(excluded),['product']);
+});

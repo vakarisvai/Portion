@@ -32,7 +32,7 @@ function goalsView() {
     const kinds=Object.keys(found).sort((a,b)=>compareOffers(found[a],found[b],balance.kcal));
     if(!kinds.length){options.textContent='No eligible portion reaches the target. Check the protein values and suggestion settings in your product library.';return}
     options.innerHTML=kinds.map(kind=>{
-      const option=found[kind], title=titles[kind];
+      const option=found[kind], title=titles[option.recipe.kind || kind];
       const t=totals(option.items);
       return `<section class="panel"><small>${title}</small><h2>${esc(option.recipe.name)}</h2>
       <ul>${option.items.map(i=>`<li>${fmt(i.grams)} g ${esc(i.product.name)}${i.product.estimate?' · estimated macros':''}</li>`).join('')}</ul>

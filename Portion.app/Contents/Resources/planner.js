@@ -33,19 +33,25 @@ function productRole(product) {
 }
 
 const recipes = [
-  {kind:'cooked',name:'Protein & grain plate',roles:['main','starch','vegetable'],method:'Cook or reheat each ingredient as appropriate and serve together.'},
-  {kind:'cooked',name:'Protein & starch plate',roles:['main','starch'],method:'Cook or reheat the protein and starch as directed on their packages.'},
-  {kind:'cooked',name:'Vegetable skillet',roles:['main','vegetable'],method:'Cook the protein thoroughly and serve with the vegetables.'},
-  {kind:'cooked',name:'Grain & vegetable bowl',roles:['starch','vegetable'],method:'Cook the starch, warm the vegetables and combine.'},
-  {kind:'cooked',name:'Stovetop porridge',roles:['oats','dairy'],method:'Simmer the oats in the milk until soft, adding water as needed.'},
-  {kind:'simple',name:'Fruit shake',roles:['dairy','fruit'],method:'Blend the milk and fruit until smooth.'},
-  {kind:'simple',name:'Protein shake',roles:['powder','dairy'],method:'Shake the powder with the milk until mixed.'},
-  {kind:'simple',name:'Protein & fruit shake',roles:['powder','dairy','fruit'],method:'Blend all ingredients until smooth.'},
-  {kind:'simple',name:'Fruit oatmeal',roles:['oats','fruit'],method:'Prepare the oats with water according to the package and top with fruit.'},
-  {kind:'simple',name:'Fresh dairy & fruit bowl',roles:['yogurt','fruit'],method:'Spoon the yogurt or fresh cheese into a bowl and add the fruit.'},
-  {kind:'simple',name:'Oat & yogurt bowl',roles:['yogurt','oats'],method:'Prepare the oats according to the package and stir into the yogurt.'},
-  {kind:'simple',name:'Nut butter or nuts with bread',roles:['bread','nuts'],method:'Serve the bread with the nut butter or nuts.'},
+  {kind:'cooked',roles:['main','starch','vegetable']},
+  {kind:'cooked',roles:['main','starch']},
+  {kind:'cooked',roles:['main','vegetable']},
+  {kind:'cooked',roles:['starch','vegetable']},
+  {kind:'cooked',roles:['oats','dairy'],prepare:([grain,liquid])=>`Simmer ${grain} in ${liquid} until soft.`},
+  {kind:'simple',roles:['dairy','fruit'],prepare:([liquid,fruit])=>`Blend ${liquid} and ${fruit} until smooth.`},
+  {kind:'simple',roles:['powder','dairy'],prepare:([powder,liquid])=>`Shake ${powder} with ${liquid} until mixed.`},
+  {kind:'simple',roles:['powder','dairy','fruit'],prepare:names=>`Blend ${names.join(', ')} until smooth.`},
+  {kind:'simple',roles:['oats','fruit'],prepare:([grain,fruit])=>`Prepare ${grain} as directed on the package, then top with ${fruit}.`},
+  {kind:'simple',roles:['yogurt','fruit'],prepare:([base,fruit])=>`Spoon ${base} into a bowl and top with ${fruit}.`},
+  {kind:'simple',roles:['yogurt','oats'],prepare:([base,grain])=>`Prepare ${grain} as directed on the package, then stir into ${base}.`},
+  {kind:'simple',roles:['bread','nuts'],prepare:([bread,topping])=>`Serve ${bread} with ${topping}.`},
 ];
+
+function describeMeal(template,items) {
+  const names=items.map(item=>item.product.name);
+  return {kind:template.kind,name:names.join(' & '),
+    method:template.prepare ? template.prepare(names) : 'Prepare each ingredient as directed on its package and serve together.'};
+}
 
 function portionRange(role,product) {
   const ranges = {main:[40,250,5],vegetable:[40,250,10],oats:[15,100,5],dairy:[80,400,10],
@@ -98,29 +104,27 @@ function suggestMeals(products,balance) {
     const max=Math.min(100000,Math.max(needed,range?range[1]:product.pack || 100));
     const grams=fittingGrams(product,1,max,1,0,0);
     if(grams!==null) {
-      const offer={recipe:{name:product.name,method:role==='powder'?'Mix with water.':''},
+      const offer={recipe:{name:product.name,method:''},
         kcal:grams*product.kcal/100,protein:grams*product.protein/100,items:[{product,grams}]};
       if(!best.product || compareOffers(offer,best.product,budget)<0) best.product=offer;
     }
     if(range) (buckets[role] ||= []).push({product,range});
   }
 
-  for(const recipe of recipes) {
-    const groups=recipe.roles.map(role=>buckets[role]);
-    if(groups.some(group=>!group)) continue;
+  function searchRecipe(recipe,groups,kind) {
     const items=[];
     function search(index,kcal,protein) {
       // Additional ingredients cannot improve an existing offer if this
       // partial meal already exceeds both its energy and the day's budget.
-      const current=best[recipe.kind];
+      const current=best[kind];
       if(current && kcal>budget && kcal>current.kcal) return;
       for(const {product,range:[min,max,step]} of groups[index]) {
         if(index===groups.length-1) {
           const grams=fittingGrams(product,min,max,step,kcal,protein);
           if(grams===null) continue;
           const offer={kcal:kcal+grams*product.kcal/100,protein:protein+grams*product.protein/100};
-          if(!best[recipe.kind] || compareOffers(offer,best[recipe.kind],budget)<0)
-            best[recipe.kind]={...offer,recipe,items:[...items,{product,grams}]};
+          if(!best[kind] || compareOffers(offer,best[kind],budget)<0)
+            best[kind]={...offer,recipe,items:[...items,{product,grams}]};
         } else {
           for(let grams=min;grams<=max;grams+=step) {
             items.push({product,grams});
@@ -131,6 +135,38 @@ function suggestMeals(products,balance) {
       }
     }
     search(0,0,0);
+  }
+  const single=best.product;
+  const anchor=single?.items[0];
+  const anchorRole=anchor && productRole(anchor.product);
+  for(const recipe of recipes) {
+    const groups=recipe.roles.map(role=>buckets[role]);
+    if(groups.some(group=>!group)) continue;
+    searchRecipe(recipe,groups,recipe.kind);
+    // Try reducing the standalone portion and spending the remaining calories
+    // on a compatible side. Use whole grams for both ingredients.
+    if(!anchor || single.kcal>=budget || groups.length!==2 || !recipe.roles.includes(anchorRole)) continue;
+    const pairGroups=groups.map((group,i)=>{
+      if(recipe.roles[i]!==anchorRole)
+        return group.map(({product,range:[min,max]})=>({product,range:[min,max,1]}));
+      const [min]=portionRange(anchorRole,anchor.product);
+      return [{product:anchor.product,range:[min,anchor.grams-1,1]}];
+    });
+    searchRecipe(recipe,pairGroups,'paired');
+  }
+  if(best.paired && best.paired.kcal<=budget+1e-8 && best.paired.kcal>single.kcal+1e-8) {
+    delete best.product;
+    const kind=best.paired.recipe.kind;
+    const other=best[kind];
+    const sameFoods=other?.items.length===2 &&
+      other.items.every((item,i)=>item.product.id===best.paired.items[i].product.id);
+    if(sameFoods) {
+      if(compareOffers(best.paired,other,budget)<0) best[kind]=best.paired;
+      delete best.paired;
+    }
+  } else delete best.paired;
+  for(const offer of Object.values(best)) {
+    if(offer.recipe.roles) offer.recipe=describeMeal(offer.recipe,offer.items);
   }
   return best;
 }
