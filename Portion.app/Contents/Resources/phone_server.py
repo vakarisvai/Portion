@@ -153,13 +153,23 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.headers.get("Host") != self.server.authority or self.headers.get("Origin") != "https://" + self.server.authority:
             return self.send(403)
-        if self.path not in {"/pair", "/rpc"}:
+        if self.path not in {"/pair", "/rpc", "/iphone/pair", "/iphone/sync"}:
             return self.send(404)
         if self.path == "/rpc" and not self.authenticated():
             return self.answer(401, {"error":"Pair this browser with your Mac again."})
+        if self.path == "/iphone/sync":
+            bearer = self.headers.get("Authorization", "")
+            digest = hashlib.sha256(bearer.encode()).hexdigest()
+            try:
+                allowed = self.server.device_file.read_text()
+            except FileNotFoundError:
+                allowed = ""
+            if not hmac.compare_digest(digest, allowed):
+                return self.answer(401, {"error":"Pair the iPhone again in Phone sharing."})
+        pairing = self.path in {"/pair", "/iphone/pair"}
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not (0 < size <= (256 if self.path == "/pair" else 32 * 1024 * 1024)):
+            if not (0 < size <= (256 if pairing else 32 * 1024 * 1024)):
                 return self.send(413)
             if self.headers.get_content_type() != "application/json":
                 return self.send(415)
@@ -168,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400)
         except (ValueError, UnicodeError):
             return self.send(400)
-        if self.path == "/pair":
+        if pairing:
             with self.server.guard:
                 if self.server.attempts >= 8 or self.server.code is None or time.monotonic() > self.server.deadline:
                     return self.answer(403, {"error":"Start a new sharing session on the Mac to pair."})
@@ -176,8 +186,17 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.attempts += 1
                     return self.answer(403, {"error":"Check the pairing code shown on the Mac."})
                 self.server.code = None
+                if self.path == "/iphone/pair":
+                    token = secrets.token_urlsafe(32)
+                    digest = hashlib.sha256(("Bearer "+token).encode()).hexdigest()
+                    with tempfile.NamedTemporaryFile(dir=self.server.device_file.parent, delete=False, mode="w") as f:
+                        f.write(digest)
+                    os.replace(f.name, self.server.device_file)
+                    return self.answer(200, {"token":token, "journalID":self.server.journal_id})
                 return self.send(200, b'{}', cookie="__Host-portion="+self.server.token+"; Secure; HttpOnly; SameSite=Strict; Path=/")
-        if not isinstance(data.get("op"), str) or data["op"] not in OPERATIONS:
+        if self.path == "/iphone/sync":
+            data = {"op":"phoneMeals", "meals":data.get("meals")}
+        elif not isinstance(data.get("op"), str) or data["op"] not in OPERATIONS:
             return self.send(403)
         try:
             reply = self.server.bridge.request(data)
@@ -194,6 +213,12 @@ def main():
     tls.load_cert_chain(identity)
     with PhoneServer((host, PORT), Handler) as server:
         server.authority = f"{host}:{PORT}"
+        directory = Path(sys.argv[1])
+        server.device_file = directory / "iphone.sha256"
+        journal_id = directory / "journal-id"
+        if not journal_id.exists():
+            journal_id.write_text(secrets.token_hex(16))
+        server.journal_id = journal_id.read_text()
         server.tls = tls
         server.code = f"{secrets.randbelow(100000000):08d}"
         server.deadline = time.monotonic() + 300

@@ -4,7 +4,7 @@ const foodRoles = {
   vegetable: 'Vegetable',
   oats: 'Oats or quick cereal',
   dairy: 'Milk or milk alternative',
-  yogurt: 'Yogurt, skyr or cottage cheese',
+  yogurt: 'Curd, cottage cheese, skyr or yogurt',
   fruit: 'Fruit or berries',
   powder: 'Protein powder',
   nuts: 'Nuts or nut butter',
@@ -16,8 +16,10 @@ function productRole(product) {
   if (Object.hasOwn(foodRoles,product.role)) return product.role;
   const name = (product.name+' '+(product.refName||'')).toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
   const patterns = [
+    ['main',/\bbean curd\b/],
+    ['other',/\b(?:lemon|lime|passion ?fruit|fruit) curd\b/],
     ['powder',/protein powder|whey|casein|baltymu miltel|proteino miltel/],
-    ['yogurt',/yog[h]?urt|jogurt|skyr|varsk|cottage cheese|quark/],
+    ['yogurt',/yog[h]?urt|jogurt|skyr|varsk|cottage cheese|quark|\bcurds?\b/],
     ['dairy',/\bmilk\b|pien(as|o|u)|kef[yi]r|oat drink|soya drink/],
     ['oats',/\boats?\b|oatmeal|aviz|muesli|musli/],
     ['bread',/bread|duon|cracker|trapuc/],
@@ -39,13 +41,10 @@ const recipes = [
   {kind:'simple',name:'Fruit shake',roles:['dairy','fruit'],method:'Blend the milk and fruit until smooth.'},
   {kind:'simple',name:'Protein shake',roles:['powder','dairy'],method:'Shake the powder with the milk until mixed.'},
   {kind:'simple',name:'Protein & fruit shake',roles:['powder','dairy','fruit'],method:'Blend all ingredients until smooth.'},
-  {kind:'simple',name:'Quick oatmeal',roles:['oats'],method:'Add water and microwave or simmer according to the package.'},
   {kind:'simple',name:'Fruit oatmeal',roles:['oats','fruit'],method:'Prepare the oats with water according to the package and top with fruit.'},
-  {kind:'simple',name:'Yogurt bowl',roles:['yogurt','fruit'],method:'Spoon the yogurt or fresh cheese into a bowl and add the fruit.'},
+  {kind:'simple',name:'Fresh dairy & fruit bowl',roles:['yogurt','fruit'],method:'Spoon the yogurt or fresh cheese into a bowl and add the fruit.'},
   {kind:'simple',name:'Oat & yogurt bowl',roles:['yogurt','oats'],method:'Prepare the oats according to the package and stir into the yogurt.'},
   {kind:'simple',name:'Nut butter or nuts with bread',roles:['bread','nuts'],method:'Serve the bread with the nut butter or nuts.'},
-  {kind:'simple',name:'Protein shake with water',roles:['powder'],method:'Shake the powder with water until mixed.'},
-  {kind:'simple',name:'Fresh dairy bowl',roles:['yogurt'],method:'Weigh the yogurt or fresh cheese into a bowl.'}
 ];
 
 function portionRange(role,product) {
@@ -61,48 +60,70 @@ function dayBalance(meals,goals,date) {
   return {count:logged.length,eaten,kcal:goals.kcal-eaten.kcal,protein:goals.protein-eaten.protein};
 }
 
+// A portion dominated by another choice of the same role can never lower a
+// recipe's energy. The remaining options increase in both protein and kcal.
+function efficientPortions(choices) {
+  choices.sort((a,b)=>b.protein-a.protein || a.kcal-b.kcal);
+  const frontier=[];
+  let lowest=Infinity;
+  for(const choice of choices) {
+    if(choice.kcal>=lowest) continue;
+    frontier.push(choice);
+    lowest=choice.kcal;
+  }
+  return frontier.reverse();
+}
+
 function suggestMeals(products,balance) {
-  const kcal=Math.max(0,balance.kcal), protein=Math.max(0,balance.protein);
-  if (!kcal && !protein) return {};
-  const buckets={};
-  for (const product of products) {
+  const target=balance.protein;
+  const best={}, buckets={};
+  if(target<=0) return best;
+  for(const product of products) {
+    if(product.role==='other' || !Number.isFinite(product.protein) || product.protein<0 ||
+       !Number.isFinite(product.kcal) || product.kcal<0) continue;
     const role=productRole(product);
-    if (role==='other'||product.kcal<=0) continue;
+    if(product.protein>0) {
+      const grams=Math.max(1,Math.ceil(target*100/product.protein-1e-10));
+      const kcal=grams*product.kcal/100;
+      if(grams<=100000 && (!best.product || kcal<best.product.kcal)) {
+        const method=role==='powder'?'Mix with water.':'';
+        best.product={recipe:{name:product.name,method},kcal,items:[{product,grams}]};
+      }
+    }
+    if(role==='other') continue;
     const [min,max,step]=portionRange(role,product);
     const choices=buckets[role] ||= [];
     for(let grams=min;grams<=max;grams+=step) {
       choices.push({product,grams,kcal:product.kcal*grams/100,protein:product.protein*grams/100});
     }
   }
-  function distance(energy,p,fraction) {
-    const de=(energy-kcal*fraction)/Math.max(100,kcal);
-    const dp=protein ? (p-protein*fraction)/Math.max(8,protein) : 0;
-    return de*de+dp*dp;
-  }
-  const best={};
-  for (const recipe of recipes) {
-    if (recipe.roles.some(role=>!buckets[role])) continue;
-    let partials=[{kcal:0,protein:0,items:[]}];
-    recipe.roles.forEach((role,index)=>{
-      const last=index===recipe.roles.length-1;
-      const frontier=new Map();
-      for(const left of partials) for(const option of buckets[role]) {
-        const energy=left.kcal+option.kcal, p=left.protein+option.protein;
-        const score=distance(energy,p,(index+1)/recipe.roles.length);
-        if(last) {
-          // Prefer the fuller meal only when both goals are comparably close.
-          const rank=score+0.0003*(3-recipe.roles.length);
-          if(!best[recipe.kind]||rank<best[recipe.kind].rank)
-            best[recipe.kind]={recipe,rank,items:[...left.items,option]};
-        } else {
-          // Keep a range of energy/protein combinations for the next ingredient.
-          const key=Math.round(energy/5)+','+Math.round(p*2);
-          if(!frontier.has(key)||score<frontier.get(key).score)
-            frontier.set(key,{kcal:energy,protein:p,score,items:[...left.items,option]});
+  for(const role of Object.keys(buckets)) buckets[role]=efficientPortions(buckets[role]);
+  for(const recipe of recipes) {
+    if(recipe.roles.some(role=>!buckets[role])) continue;
+    const groups=recipe.roles.map(role=>buckets[role]);
+    const items=[];
+    function search(index,kcal,protein) {
+      if(best[recipe.kind] && kcal>=best[recipe.kind].kcal) return;
+      const group=groups[index];
+      if(index===groups.length-1) {
+        // Find the least-energy final ingredient that closes the protein gap.
+        let low=0, high=group.length;
+        while(low<high) {
+          const mid=Math.floor((low+high)/2);
+          if(protein+group[mid].protein+1e-10>=target) high=mid; else low=mid+1;
         }
+        const last=group[low];
+        if(last && (!best[recipe.kind] || kcal+last.kcal<best[recipe.kind].kcal))
+          best[recipe.kind]={recipe,kcal:kcal+last.kcal,items:[...items,last]};
+        return;
       }
-      partials=Array.from(frontier.values()).sort((a,b)=>a.score-b.score).slice(0,200);
-    });
+      for(const choice of group) {
+        items.push(choice);
+        search(index+1,kcal+choice.kcal,protein+choice.protein);
+        items.pop();
+      }
+    }
+    search(0,0,0);
   }
   return best;
 }

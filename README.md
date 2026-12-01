@@ -10,7 +10,7 @@ If you already have the built app, double-click **Portion.app** in Finder. To bu
 ./build.command
 ```
 
-The app uses AppKit and WebKit. It has been built and tested on Apple Silicon. Meal logging and Fill calories work without an AI installation. To enable the local AI, install [Homebrew](https://brew.sh/), then run:
+The app uses AppKit and WebKit. It has been built and tested on Apple Silicon. Meal logging and Fill protein work without an AI installation. To enable the local AI, install [Homebrew](https://brew.sh/), then run:
 
 ```sh
 brew install llama.cpp ollama
@@ -31,7 +31,17 @@ Updates pause if the clone has local source changes or diverging commits. A stan
 
 On the Mac, open **Phone sharing → Start sharing**. Put the phone on the same private Wi-Fi and scan the QR code in its camera, or type the displayed HTTPS address in its browser. The browser may ask about the local certificate. Verify its SHA-256 fingerprint against **Verify this Mac’s certificate** before accepting it. Enter the eight-digit pairing code within five minutes. Keep the Mac awake and Portion open. If macOS asks for Local Network or incoming-connection access when starting the listener, allow it for your private network.
 
-The phone and Mac use the same journal, including products, meals and goals. Both can add entries. Idle screens check for changes about every eight seconds. **Refresh journal** loads changes immediately. If both devices edit the same entry, close the editor, refresh and review it. The Mac runs AI requests. To end access or pair another phone, use **Stop sharing** and start a new session. Quitting Portion ends the session. The helper uses Apple’s Command Line Tools Python 3 and the system OpenSSL. A private IPv4 Wi-Fi or Ethernet interface and local TCP port 8742 are required; guest networks with client isolation can prevent pairing.
+The phone and Mac use the same journal, including products, meals and goals. Both can add entries. Idle screens check for changes about every eight seconds. **Refresh journal** loads changes immediately. If both devices edit the same entry, close the editor, refresh and review it. The Mac runs AI requests. To end access or pair another phone, use **Stop sharing** and start a new session. Quitting Portion ends the browser session. The helper uses Apple’s Command Line Tools Python 3 and the system OpenSSL. A private IPv4 Wi-Fi or Ethernet interface and local TCP port 8742 are required; guest networks with client isolation can prevent pairing.
+
+### Offline logging on iPhone
+
+The iPhone companion caches your Mac’s product library. Choose products and weights, then save a named meal while away. The queue survives closing the app. **Sync now** sends it over your local network and refreshes the product list. Queued meals keep their original logging date. The Mac acknowledges each saved meal by ID so an interrupted upload can retry safely.
+
+1. Open `iPhone/Portion.xcodeproj` in Xcode. Select your signing team under **Signing & Capabilities** and a unique bundle identifier if prompted. Select your iPhone (iOS 17 or later) and click **Run**.
+2. Connect both devices to home Wi-Fi. On the Mac choose **Phone sharing → Start sharing → Pair the offline iPhone app**. Scan that QR code using the iPhone Camera, confirm pairing in Portion, and allow local network access. The first sync downloads the library. Restart sharing to generate a fresh pairing code if needed.
+3. On iPhone, create a personal automation in **Shortcuts → Automation**. Choose **Wi-Fi**, select your home network, choose **Run Immediately**, and add the **Sync Portion** action. Running the action once at home lets you verify the connection before relying on it.
+
+Keep the Mac awake with Portion open and sharing enabled for delivery. If the Mac is asleep when you arrive, the queue persists. iOS can schedule a later background refresh, and reopening the app or tapping **Sync now** retries. Background refresh timing is controlled by iOS. Mac sharing resumes on launch for a paired iPhone unless you chose **Stop sharing**. **Forget paired iPhone** revokes its access. If the Mac’s local IP or certificate changes, scan a fresh iPhone code for the same Mac. Android can use the existing live browser connection.
 
 ## Using Portion
 
@@ -52,11 +62,11 @@ In **Product library**, edit a product and enter its **Average weight per piece*
 
 Open **Product library → New product → Estimate macros from an incomplete label**. Enter the name and any known details in English or Lithuanian. For example, enter *Malta kiauliena* with *Riebalų mažiau nei 10 %, žalia*. You can also enter known macros in their individual fields. Select **Estimate macros with local AI** and review the assumption, estimated macros and calories per 100 g. Enter your pack weight and price and select **Add estimated product to library**. Estimated products stay marked in the library and meal history.
 
-### Fill calories
+### Fill protein
 
-Open **Fill calories**, enter your daily kcal and protein goals, and save them. After logging meals, press **Fill calories** to see a cooked and a quick option made with foods in your library. Each shows ingredient weights, preparation, price and the difference from each goal after eating it. Choose **Log this meal** to save one option for today. This uses the Mac’s local calendar date and counts only saved meals.
+Open **Fill protein**, enter your daily kcal and protein goals, and save them. The planner subtracts the protein in today’s saved meals. It compares all eligible products in your library, including unfamiliar names, and rounds each standalone portion up to a whole gram. It also checks cooked and quick meal combinations using your library’s ingredients and practical portion sizes. Each suggestion reaches the remaining protein goal. Options are ordered by calories and show the resulting daily surplus or shortfall. Choose **Log this portion** or **Log this meal** to save it.
 
-The planner searches practical portions in 1–10 g increments. If today's goals or the available foods prevent a close match, check the displayed shortfall or excess. If a meal type cannot be assembled, the app lists the ingredients it needs. In a product’s editor, **Use in meal suggestions** lets you classify an unfamiliar brand or Lithuanian food name.
+Set **Use in meal suggestions** in a product’s editor to assign it a recipe role or exclude it. The planner also detects common foods by name, including curd and varškė.
 
 ## Food references
 
