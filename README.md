@@ -26,6 +26,10 @@ If Ollama is already running, skip the server command. In another Terminal run `
 - **Meal history** stores a copy of each ingredient, price and nutrient profile at the time of logging. Expand a meal to see its ingredients or remove an incorrect entry.
 - **Nutrition assistant** uses your Mac’s existing Qwen3 8B weights and llama.cpp installation. Choose a history period, review the vitamin and mineral table, and ask questions. The first reply can take a few minutes. Follow-up questions share the current conversation until you change the period or quit.
 
+### Log a product by the piece
+
+In **Product library**, edit a product and enter its **Average weight per piece**. You can also select **Calculate an average from several pieces**. For example, enter 340 g for five peeled bananas, choose **Use average**, then save the product. Adding it to a meal now starts at one piece (68 g). Enter 0.5 for half a banana, or switch the unit to grams for a weighed portion. Saved meals keep the count and weight used when you logged them.
+
 ### Incomplete nutrition labels
 
 Open **Product library → New product → Estimate macros from an incomplete label**. Enter the name and any known details in English or Lithuanian. For example, enter *Malta kiauliena* with *Riebalų mažiau nei 10 %, žalia*. You can also enter known macros in their individual fields. Select **Estimate macros with local AI** and review the assumption, estimated macros and calories per 100 g. Enter your pack weight and price and select **Add estimated product to library**. Estimated products stay marked in the library and meal history.

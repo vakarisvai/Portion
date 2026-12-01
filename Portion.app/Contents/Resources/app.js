@@ -56,32 +56,76 @@ function navigate(next){
   ({meal:mealView,library:libraryView,history:historyView,goals:goalsView,insights:insightView})[page]();
   window.scrollTo(0,0);
 }
-function draftItems(){return draft.map(i=>({grams:i.grams,product:state.products.find(p=>p.id===i.id)}))}
+function addIngredient(product) {
+  const row = draft.find(item=>item.id===product.id);
+  const pieceWeight = product.gramsPerPiece;
+  if (!row) {
+    draft.push(pieceWeight ? {id:product.id, grams:pieceWeight, pieces:1} : {id:product.id, grams:100});
+  } else if (row.pieces !== undefined) {
+    row.pieces += 1;
+    row.grams = row.pieces * pieceWeight;
+  } else {
+    row.grams += pieceWeight || 100;
+  }
+}
+function draftItems(){
+  return draft.map(({id,...quantity})=>({...quantity,product:state.products.find(p=>p.id===id)}));
+}
+function ingredientRow({product,grams,pieces},index) {
+  const counted = pieces !== undefined;
+  const name = esc(product.name);
+  const value = counted ? Number(pieces.toPrecision(8)) : grams;
+  const unit = counted ? 'pieces' : 'grams';
+  const unitControl = product.gramsPerPiece
+    ? `<select data-unit="${index}" aria-label="Quantity unit for ${name}"><option value="grams">g</option><option value="pieces" ${counted?'selected':''}>pieces</option></select>`
+    : 'g';
+  return `<div class="item"><div class="row"><div><h3>${name}${product.estimate?' <small>Estimated macros</small>':''}</h3><small id="line${index}"></small></div>
+    <div class="portion"><input aria-label="${name} ${unit}" data-weight="${index}" type="number" step="any" min="${counted?0.01/product.gramsPerPiece:0.01}" max="${counted?100000/product.gramsPerPiece:100000}" value="${value}"> ${unitControl}
+    <button class="remove" aria-label="Remove ${name}" data-remove="${index}">×</button></div></div>
+    <input aria-label="Adjust ${name} ${unit}" data-slide="${index}" type="range" min="${counted?0.25:1}" max="${Math.min(counted?100000/product.gramsPerPiece:100000,Math.max(counted?5:500,value))}" step="${counted?0.25:1}" value="${value}"></div>`;
+}
 function metrics(t){
   return `<div class="row"><div><small>Meal energy</small><div class="energy"><b id="kcal">${fmt(Math.round(t.kcal))}</b> <span>kcal</span></div></div><div class="end"><small>Meal cost</small><div class="price" id="cost">${money(t.price)}</div></div></div><div class="stats">${[['protein','Protein'],['carbs','Carbs'],['fat','Fat']].map(([key,title])=>`<div><small>${title}</small><b id="${key}">${fmt(t[key])} g</b></div>`).join('')}</div>`;
 }
 function mealView(){
   const items=draftItems();
   main.innerHTML=header('Meal builder')+`<section class="summary">${metrics(totals(items))}</section><section class="panel"><div class="row"><h2>Ingredients</h2><button id="add">+ Add ingredient</button></div>${items.length?'':'<p class="empty">Choose a product to start your meal.</p>'}
-  ${items.map(({product:p,grams:g},i)=>`<div class="item"><div class="row"><div><h3>${esc(p.name)}${p.estimate?' <small>Estimated macros</small>':''}</h3><small id="line${i}"></small></div><div class="portion"><input aria-label="${esc(p.name)} grams" data-weight="${i}" type="number" step="any" min="0.01" max="100000" value="${g}"> g <button class="remove" aria-label="Remove ${esc(p.name)}" data-remove="${i}">×</button></div></div><input aria-label="Adjust ${esc(p.name)} weight" data-slide="${i}" type="range" min="1" max="${Math.max(500,g)}" step="1" value="${g}"></div>`).join('')}</section>
+  ${items.map(ingredientRow).join('')}</section>
   <div class="footer"><label>Meal name<input id="mealName" maxlength="100" placeholder="e.g. Breakfast" value="${esc(mealName)}"></label><label>Meal date<input type="date" id="mealDate" max="${dateKey()}" value="${mealDate}"></label><button class="primary" id="saveMeal">Save meal</button></div>
   ${items.some(i=>i.product.example)?'<p class="note">Starter products use example prices. Edit them in your product library to match your receipts.</p>':''}`;
   $('add').onclick=picker;
   $('mealName').oninput=e=>mealName=e.target.value;
   $('mealDate').oninput=e=>{mealDate=e.target.value;refreshTotals()};
   const numbers=main.querySelectorAll('[data-weight]'), sliders=main.querySelectorAll('[data-slide]');
+  function setQuantity(index,value) {
+    const row=draft[index];
+    if(row.pieces===undefined) row.grams=value;
+    else {
+      row.pieces=value;
+      row.grams=value*items[index].product.gramsPerPiece;
+    }
+  }
   numbers.forEach((n,i)=>n.oninput=()=>{
-    draft[i].grams=n.validity.valid && n.value ? n.valueAsNumber:0;
-    sliders[i].max=Math.max(500,draft[i].grams);sliders[i].value=draft[i].grams;refreshTotals();
+    const value=n.validity.valid && n.value ? n.valueAsNumber:0;
+    setQuantity(i,value);
+    sliders[i].max=Math.min(Number(n.max),Math.max(draft[i].pieces===undefined?500:5,value));
+    sliders[i].value=value;
+    refreshTotals();
   });
-  sliders.forEach((s,i)=>s.oninput=()=>{draft[i].grams=Number(s.value);numbers[i].value=s.value;refreshTotals()});
+  sliders.forEach((s,i)=>s.oninput=()=>{setQuantity(i,Number(s.value));numbers[i].value=s.value;refreshTotals()});
+  main.querySelectorAll('[data-unit]').forEach(select=>select.onchange=()=>{
+    const i=Number(select.dataset.unit),row=draft[i];
+    if(select.value==='pieces')row.pieces=row.grams/items[i].product.gramsPerPiece;
+    else delete row.pieces;
+    mealView();
+  });
   main.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{draft.splice(+b.dataset.remove,1);mealView()});
   function refreshTotals(){
     const items=draftItems(),t=totals(items);
     $('kcal').textContent=fmt(Math.round(t.kcal));$('cost').textContent=money(t.price);
     for(const k of ['protein','carbs','fat'])$(k).textContent=fmt(t[k])+' g';
-    items.forEach((item,i)=>{const t=totals([item]);$('line'+i).textContent=`${fmt(Math.round(t.kcal))} kcal · ${money(t.price)}`});
-    $('saveMeal').disabled=!items.length||items.some(x=>x.grams<=0)||!mealDate||!$('mealDate').validity.valid;
+    items.forEach((item,i)=>{const t=totals([item]);$('line'+i).textContent=`${item.pieces===undefined?'':'≈ '+fmt(item.grams)+' g · '}${fmt(Math.round(t.kcal))} kcal · ${money(t.price)}`});
+    $('saveMeal').disabled=!items.length||items.some(x=>!(x.grams>=0.01 && x.grams<=100000))||!mealDate||!$('mealDate').validity.valid;
   }
   refreshTotals();
   $('saveMeal').onclick=async()=>{
@@ -94,8 +138,8 @@ function picker(){
   modal('Choose an ingredient','<input class="search" id="query" placeholder="Search products" aria-label="Search products"><div id="matches"></div><button id="new" class="gap">+ New product</button>');
   function draw(){
     const products=state.products.filter(p=>p.name.toLowerCase().includes($('query').value.toLowerCase()));
-    $('matches').innerHTML=products.map(p=>`<button class="picker" data-id="${p.id}">${esc(p.name)} <small>${p.kcal} kcal / 100 g</small></button>`).join('')||'<p>No matching products.</p>';
-    $('matches').querySelectorAll('button').forEach(b=>b.onclick=()=>{const row=draft.find(x=>x.id===b.dataset.id);if(row)row.grams+=100;else draft.push({id:b.dataset.id,grams:100});dialog.close();mealView()});
+    $('matches').innerHTML=products.map(p=>`<button class="picker" data-id="${p.id}">${esc(p.name)} <small>${p.gramsPerPiece?'1 piece ≈ '+fmt(p.gramsPerPiece)+' g · ':''}${p.kcal} kcal / 100 g</small></button>`).join('')||'<p>No matching products.</p>';
+    $('matches').querySelectorAll('button').forEach(b=>b.onclick=()=>{addIngredient(products.find(p=>p.id===b.dataset.id));dialog.close();mealView()});
   }
   $('new').onclick=()=>productForm(null,true);
   $('query').oninput=draw;draw();$('query').focus();
@@ -104,7 +148,7 @@ function libraryView(){
   main.innerHTML=header('Product library','<button class="primary" id="new">+ New product</button>')+'<section class="panel"><input class="search" id="query" placeholder="Search your library" aria-label="Search your library"><div id="products"></div></section><section class="panel"><h2>Food reference</h2><p class="note" id="catalogInfo"></p><button id="download"></button></section>';
   function draw(){
     const products=state.products.filter(p=>p.name.toLowerCase().includes($('query').value.toLowerCase()));
-    $('products').innerHTML=products.map(p=>`<div class="entry"><div class="row"><div><h3>${esc(p.name)}</h3><small>${fmt(p.kcal)} kcal / 100 g · ${money(p.price)} / ${fmt(p.pack)} g${p.example?' · Example price':''}${p.estimate?' · Estimated macros':''}</small></div><button data-edit="${p.id}">Edit</button></div></div>`).join('')||'<p class="empty">No products match your search.</p>';
+    $('products').innerHTML=products.map(p=>`<div class="entry"><div class="row"><div><h3>${esc(p.name)}</h3><small>${fmt(p.kcal)} kcal / 100 g · ${money(p.price)} / ${fmt(p.pack)} g${p.gramsPerPiece?' · '+fmt(p.gramsPerPiece)+' g/piece':''}${p.example?' · Example price':''}${p.estimate?' · Estimated macros':''}</small></div><button data-edit="${p.id}">Edit</button></div></div>`).join('')||'<p class="empty">No products match your search.</p>';
     $('products').querySelectorAll('button').forEach(b=>b.onclick=()=>productForm(state.products.find(p=>p.id===b.dataset.edit)));
   }
   $('query').oninput=draw;draw();$('new').onclick=()=>productForm(null);
@@ -125,12 +169,27 @@ function productForm(p,addToMeal=false){
   <p class="note" role="status" id="estimateStatus"></p><button type="button" id="labelInstead" hidden>Use my label values instead</button></details></div>
   ${field('p','Protein (g per 100 g)',p?.protein,0,100)}${field('c','Carbs (g per 100 g)',p?.carbs,0,100)}${field('f','Fat (g per 100 g)',p?.fat,0,100)}${field('k','kcal per 100 g (optional)',p?.kcal,0,1000,false)}
   ${field('price','Package price (€)',p?.price,0,100000)}${field('pack','Package weight (g)',p?.pack,0.01,1000000)}</div>
+  ${field('gramsPerPiece','Average weight per piece (g, optional)',p?.gramsPerPiece,0.01,100000,false)}
+  <details class="gap"><summary>Calculate an average from several pieces</summary>
+  <p class="note">Weigh the edible portion of the pieces together.</p><div class="fields">
+  ${field('sampleWeight','Combined weight (g)',null,0.01,10000000,false)}
+  <label>Number of pieces<input id="sampleCount" type="number" min="1" step="1"></label></div>
+  <button type="button" id="average">Use average</button><small id="averageStatus" role="status"></small></details>
   <label>Use in meal suggestions<select id="role"><option value="">Detect from food name</option>${Object.entries(foodRoles).map(([key,title])=>`<option value="${key}" ${p?.role===key?'selected':''}>${esc(title)}</option>`).join('')}</select></label>
   <h3 class="gap">Vitamins & minerals</h3><p class="note">Choose a similar food with the same preparation. Its values estimate the micronutrients per 100 g. Leave unmatched products unknown.</p>
   <label>Reference food<select id="reference"><option value="">Unknown</option>${options}</select></label>
   <p class="note" id="source"></p><button type="button" id="match">Suggest match with local AI</button><details class="gap"><summary>Review nutrient amounts</summary><div id="preview"></div></details><p class="note" role="status" id="matchStatus"></p>
   <button class="primary" id="storeProduct" type="submit">Save product</button></form>`);
   const select=$('reference'),status=$('matchStatus'), form=$('productForm'), match=$('match');
+  $('average').onclick=()=>{
+    const weight=$('sampleWeight'),count=$('sampleCount');
+    const mean=weight.valueAsNumber/count.valueAsNumber;
+    if(!weight.validity.valid || !count.validity.valid || !(mean>=0.01 && mean<=100000)){
+      $('averageStatus').textContent=' Enter a positive total weight and a whole number of pieces.';return;
+    }
+    $('gramsPerPiece').value=Math.round(mean*10000)/10000;
+    $('averageStatus').textContent=' Average entered. Save the product to keep it.';
+  };
   function showEstimate(){
     if(!estimate)return;
     $('estimateStatus').textContent='Approximate macros per 100 g. '+estimate.assumption+' Review the values and enter the package price and weight below.';
@@ -209,10 +268,16 @@ function productForm(p,addToMeal=false){
     if(estimate){
       try{readEstimate('{}',name+' '+estimate.label,{protein,carbs,fat})}catch(err){status.textContent=err.message;return}
     }
-    const product={estimate,role:$('role').value,id:p?.id||uid(),name,protein,carbs,fat,kcal:$('k').value===''?4*(protein+carbs)+9*fat:num('k'),pack:num('pack'),price:num('price'),refName:ref?.name||'',source:ref?.source||'',micro:ref?.micro||{}};
+    const gramsPerPiece=$('gramsPerPiece').value ? num('gramsPerPiece') : null;
+    const product={gramsPerPiece,estimate,role:$('role').value,id:p?.id||uid(),name,protein,carbs,fat,kcal:$('k').value===''?4*(protein+carbs)+9*fat:num('k'),pack:num('pack'),price:num('price'),refName:ref?.name||'',source:ref?.source||'',micro:ref?.micro||{}};
     try{
       await commit({...state,products:p?state.products.map(x=>x.id===p.id?product:x):[...state.products,product]});
-      if(addToMeal)draft.push({id:product.id,grams:100});
+      const row=draft.find(item=>item.id===product.id);
+      if(row && row.pieces!==undefined){
+        if(gramsPerPiece)row.grams=row.pieces*gramsPerPiece;
+        else delete row.pieces;
+      }
+      if(addToMeal)addIngredient(product);
       dialog.close();navigate(page);notify('Product saved.');
     }catch(err){status.textContent=err.message}
   };
@@ -221,7 +286,7 @@ function historyView(){
   const sorted=[...state.meals].sort((a,b)=>b.date.localeCompare(a.date));
   main.innerHTML=header('Meal history','<button id="fillToday">Fill calories</button>')+'<section class="panel">'+(sorted.length?sorted.map(m=>{
     const t=totals(m.items);
-    return `<details class="entry"><summary><span class="row"><span><strong>${esc(m.name)}</strong> <small> · ${esc(m.date)}</small></span><b>${fmt(Math.round(t.kcal))} kcal · ${money(t.price)}</b></span></summary><div class="detail"><p>Protein ${fmt(t.protein)} g · Carbs ${fmt(t.carbs)} g · Fat ${fmt(t.fat)} g</p>${m.items.map(i=>`<p>${esc(i.product.name)}${i.product.estimate?' (estimated macros)':''} · ${fmt(i.grams)} g · ${money(totals([i]).price)}</p>`).join('')}<button data-delete="${m.id}" class="gap">Remove meal</button></div></details>`;
+    return `<details class="entry"><summary><span class="row"><span><strong>${esc(m.name)}</strong> <small> · ${esc(m.date)}</small></span><b>${fmt(Math.round(t.kcal))} kcal · ${money(t.price)}</b></span></summary><div class="detail"><p>Protein ${fmt(t.protein)} g · Carbs ${fmt(t.carbs)} g · Fat ${fmt(t.fat)} g</p>${m.items.map(i=>`<p>${esc(i.product.name)}${i.product.estimate?' (estimated macros)':''} · ${i.pieces===undefined?'':fmt(i.pieces)+(i.pieces===1?' piece':' pieces')+' ≈ '}${fmt(i.grams)} g · ${money(totals([i]).price)}</p>`).join('')}<button data-delete="${m.id}" class="gap">Remove meal</button></div></details>`;
   }).join(''):'<h2>Your saved meals</h2><p class="empty">Save your first meal in the meal builder to see its ingredients, macros and cost here.</p><button id="build">Build a meal</button>')+'</section>';
   $('fillToday').onclick=()=>navigate('goals');
   if($('build'))$('build').onclick=()=>navigate('meal');
@@ -262,7 +327,7 @@ async function start(){
     state=existing||initialState();
     if(!existing)await commit(state);
     if(!state.meals.length && state.products[0]?.example){
-      draft=state.products.slice(0,2).map((p,i)=>({id:p.id,grams:i===0?50:100}));
+      draft=state.products.slice(0,2).map((p,i)=>p.gramsPerPiece ? {id:p.id,grams:p.gramsPerPiece,pieces:1} : {id:p.id,grams:i===0?50:100});
       mealName='Breakfast';
     }
     document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
