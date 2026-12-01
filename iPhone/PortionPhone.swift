@@ -120,7 +120,7 @@ struct MealLog: View {
                       },secondaryButton:.cancel())
             }
             .task { if queue.state.mac != nil && !queue.busy { await sync() } }
-            .onChange(of:phase) { _,newPhase in
+            .onChange(of:phase) { newPhase in
                 if newPhase == .active && !queue.busy && !queue.state.meals.isEmpty {
                     Task { await sync() }
                 } else if newPhase == .background { queue.scheduleRetry() }
