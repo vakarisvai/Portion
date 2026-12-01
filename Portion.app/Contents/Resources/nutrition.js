@@ -11,12 +11,26 @@ const NRV = {
 };
 const macroKeys = ['kcal','protein','carbs','fat'];
 function totals(items) {
-  const result = {kcal:0, protein:0, carbs:0, fat:0, price:0};
+  const result = {kcal:0, protein:0, carbs:0, fat:0, price:0, fiber:0, missingFiber:0};
+  let hasKnownFiber=false;
   for (const {product,grams} of items) {
     for (const key of macroKeys) result[key] += product[key] * grams / 100;
+    if(Number.isFinite(product.fiber)) {
+      result.fiber += product.fiber * grams / 100;
+      if(grams>0)hasKnownFiber=true;
+    }
+    else if(grams>0) result.missingFiber++;
     result.price += product.price * grams / product.pack;
   }
+  if(result.missingFiber && !hasKnownFiber) result.fiber=null;
   return result;
+}
+function fiberText(t) {
+  if(t.fiber===null)return 'Unknown';
+  return fmt(t.fiber)+' g'+(t.missingFiber?' (partial)':'');
+}
+function macroEnergy(protein,carbs,fat,fiber) {
+  return 4*(protein+carbs)+9*fat+2*(fiber??0);
 }
 function dateKey(d = new Date()) {
   return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');

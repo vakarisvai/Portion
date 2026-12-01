@@ -11,7 +11,7 @@ function goalsView() {
     <label>Energy (kcal)<input type="number" step="any" min="1" max="100000" required id="goalKcal" value="${goals?.kcal??''}"></label>
     <label>Protein (g)<input type="number" step="any" min="0" max="10000" required id="goalProtein" value="${goals?.protein??''}"></label>
     </div><button>Save goals</button></form></section>
-    ${balance?`<section class="summary"><h2>Today’s balance</h2><p class="note">${balance.count} saved meals · ${fmt(balance.eaten.kcal)} kcal and ${fmt(balance.eaten.protein)} g protein logged</p>
+    ${balance?`<section class="summary"><h2>Today’s balance</h2><p class="note">${balance.count} saved meals · ${fmt(balance.eaten.kcal)} kcal and ${fmt(balance.eaten.protein)} g protein logged · Fiber ${fiberText(balance.eaten)}</p>
     <div class="row"><div><strong>${amount(balance.kcal,'kcal')}</strong> ${balance.kcal>=0?'remaining':'over goal'}<br><strong>${amount(balance.protein,'g protein')}</strong> ${balance.protein>=0?'remaining':'over goal'}</div>
     <button class="primary" id="fill">Fill calories</button></div></section><div id="options" aria-live="polite"></div>`:'<p>Save your daily goals to get meal suggestions from your product library.</p>'}`;
   $('goalForm').onsubmit=async e=>{
@@ -33,7 +33,7 @@ function goalsView() {
       const t=totals(option.items);
       return `<section class="panel"><small>${title}</small><h2>${esc(option.recipe.name)}</h2>
       <ul>${option.items.map(i=>`<li>${fmt(i.grams)} g ${esc(i.product.name)}${i.product.estimate?' · estimated macros':''}</li>`).join('')}</ul>
-      <p>${esc(option.recipe.method)}</p><p class="note"><strong>${fmt(t.kcal)} kcal · ${fmt(t.protein)} g protein · ${money(t.price)}</strong><br>
+      <p>${esc(option.recipe.method)}</p><p class="note"><strong>${fmt(t.kcal)} kcal · ${fmt(t.protein)} g protein · Fiber ${fiberText(t)} · ${money(t.price)}</strong><br>
       After this meal · Energy ${difference(balance.kcal-t.kcal,'kcal')} · Protein ${difference(balance.protein-t.protein,'g')}</p>
       <button data-log="${kind}">Log this meal</button></section>`;
     }).join('');

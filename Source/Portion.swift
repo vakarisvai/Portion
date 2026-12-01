@@ -1,6 +1,7 @@
 import Cocoa
 import WebKit
 import Metal
+import CoreImage
 
 struct Failure: LocalizedError {
     let message: String
@@ -79,10 +80,135 @@ func runUpdate(_ action: String, revision: String) throws -> [String:String] {
     return ["state": String(fields[0]), "detail": String(fields[1])]
 }
 
+final class PhoneLink {
+    private var process: Process?
+    private var incoming: FileHandle?
+    private let writes = DispatchQueue(label: "Portion.phone.replies")
+    private(set) var details: [String:String] = [:]
+    private var started: ((Any?, String?) -> Void)?
+
+    func start(reply: @escaping (Any?, String?) -> Void,
+               handle: @escaping ([String:Any], @escaping (Any?, String?) -> Void) -> Void) throws {
+        if !details.isEmpty { reply(details,nil); return }
+        guard process == nil else { throw Failure("Sharing is starting.") }
+        guard let script = Bundle.main.url(forResource: "phone_server", withExtension: "py") else { throw Failure("Rebuild Portion to restore the phone server.") }
+        let task = Process(), requests = Pipe(), responses = Pipe()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        task.arguments = ["-I", "-B", script.path, support.appendingPathComponent("Phone Identity").path]
+        task.standardInput = responses
+        task.standardOutput = requests
+        task.standardError = FileHandle.nullDevice
+        let input = responses.fileHandleForWriting
+        _ = fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1)
+        try task.run()
+        process = task
+        incoming = input
+        started = reply
+        let reader = requests.fileHandleForReading
+        DispatchQueue.global(qos: .utility).async {
+            var buffer = Data()
+            while true {
+                let chunk = reader.availableData
+                if chunk.isEmpty { break }
+                buffer.append(chunk)
+                while let newline = buffer.firstIndex(of: 10) {
+                    let line = buffer[..<newline]
+                    let packet = (try? JSONSerialization.jsonObject(with: line)) as? [String:Any]
+                    buffer.removeSubrange(...newline)
+                    guard let packet = packet else { continue }
+                    DispatchQueue.main.async {
+                        guard self.process === task else { return }
+                        if let url = packet["url"] as? String, let code = packet["code"] as? String, let fingerprint = packet["fingerprint"] as? String {
+                            self.details = ["url":url,"code":code,"fingerprint":fingerprint]
+                            let filter = CIFilter(name:"CIQRCodeGenerator")
+                            filter?.setValue(Data(url.utf8), forKey:"inputMessage")
+                            if let img = filter?.outputImage?.transformed(by:CGAffineTransform(scaleX:6,y:6)),
+                               let cg = CIContext(options:[.useSoftwareRenderer:true]).createCGImage(img,from:img.extent),
+                               let png = NSBitmapImageRep(cgImage:cg).representation(using:.png,properties:[:]) {
+                                self.details["qr"] = "data:image/png;base64," + png.base64EncodedString()
+                            }
+                            self.started?(self.details,nil)
+                            self.started = nil
+                        } else if let error = packet["error"] as? String {
+                            self.started?(nil,error)
+                            self.started = nil
+                        } else if let id = packet["id"] as? String, let message = packet["request"] as? [String:Any] {
+                            guard let op = message["op"] as? String, ["load","save","catalog","ai","revision"].contains(op) else { return }
+                            handle(message) { value,error in
+                                guard self.process === task else { return }
+                                var answer: [String:Any] = ["id":id]
+                                if let error = error { answer["error"] = error } else { answer["value"] = value ?? NSNull() }
+                                self.writes.async {
+                                    if var data = try? JSONSerialization.data(withJSONObject:answer) {
+                                        data.append(10)
+                                        try? input.write(contentsOf:data)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            DispatchQueue.main.async {
+                guard self.process === task else { return }
+                self.stop()
+            }
+        }
+    }
+
+    func stop() {
+        if let task = process, task.isRunning { task.terminate() }
+        process = nil
+        incoming = nil
+        details = [:]
+        started?(nil,"Phone sharing stopped. Check local network access and try again.")
+        started = nil
+    }
+}
+
+// Both devices submit an expected revision. All journal writes run on the main queue.
+func writeJournal(_ message: [String:Any]) throws -> [String:Any] {
+    guard var value = message["state"] as? [String:Any], let products = value["products"] as? [[String:Any]],
+          let meals = value["meals"] as? [[String:Any]], value["version"] as? Int == 1 else { throw Failure("Invalid journal.") }
+    let validID = { (id: Any?) in
+        guard let s = id as? String else { return false }
+        return s.range(of:"^[A-Za-z0-9_-]{1,128}$",options:.regularExpression) != nil
+    }
+    func validProduct(_ product: [String:Any]) -> Bool {
+        guard validID(product["id"]), product["name"] is String else { return false }
+        guard product["fiber"] == nil || product["fiber"] is NSNull || product["fiber"] is NSNumber else { return false }
+        return ["kcal","protein","carbs","fat","price","pack"].allSatisfy { product[$0] is NSNumber }
+            && (product["gramsPerPiece"] == nil || product["gramsPerPiece"] is NSNull || product["gramsPerPiece"] is NSNumber)
+    }
+    guard products.allSatisfy(validProduct), meals.allSatisfy({ meal in
+        guard validID(meal["id"]), meal["name"] is String, meal["date"] is String,
+              let items = meal["items"] as? [[String:Any]] else { return false }
+        return items.allSatisfy { item in
+            guard let product = item["product"] as? [String:Any] else { return false }
+            return validProduct(product) && item["grams"] is NSNumber && (item["pieces"] == nil || item["pieces"] is NSNumber)
+        }
+    }) else { throw Failure("Invalid product or meal.") }
+    if let goals = value["goals"] {
+        guard let g = goals as? [String:Any], g["kcal"] is NSNumber, g["protein"] is NSNumber else { throw Failure("Invalid daily goals.") }
+    }
+    if fm.fileExists(atPath:journal.path) {
+        guard let current = try JSONSerialization.jsonObject(with:Data(contentsOf:journal)) as? [String:Any] else { throw Failure("Could not read the journal.") }
+        if current["revision"] as? String != message["baseRevision"] as? String {
+            return ["conflict":current]
+        }
+    }
+    let revision = UUID().uuidString
+    value["revision"] = revision
+    try save(JSONSerialization.data(withJSONObject:value),to:journal)
+    return ["revision":revision]
+}
+
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     var window: NSWindow!
     var view: WKWebView!
     let model = Model()
+    let phone = PhoneLink()
+    var journalRevision: String?
     var busy = false
     var checkingUpdate = false
     var installingUpdate = false
@@ -165,18 +291,28 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             }
         }
     }
-    func applicationWillTerminate(_ notice: Notification) { if let p = model.running, p.isRunning { p.terminate() } }
+    func applicationWillTerminate(_ notice: Notification) { phone.stop(); if let p = model.running, p.isRunning { p.terminate() } }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame, let msg = message.body as? [String:Any] else { replyHandler(nil,"Unknown message"); return }
+        handle(msg, replyHandler:replyHandler)
+    }
+    func handle(_ msg: [String:Any], replyHandler: @escaping (Any?, String?) -> Void) {
         do {
             switch msg["op"] as? String {
+            case "phoneStatus": replyHandler(phone.details,nil)
+            case "phoneStart":
+                try phone.start(reply:replyHandler) { [weak self] message,reply in self?.handle(message,replyHandler:reply) }
+            case "phoneStop": phone.stop(); replyHandler(true,nil)
+            case "revision": replyHandler(journalRevision,nil)
             case "load":
                 if !fm.fileExists(atPath: journal.path) { replyHandler(NSNull(), nil); return }
-                replyHandler(try JSONSerialization.jsonObject(with: Data(contentsOf: journal)),nil)
+                let loaded = try JSONSerialization.jsonObject(with: Data(contentsOf: journal))
+                journalRevision = (loaded as? [String:Any])?["revision"] as? String
+                replyHandler(loaded,nil)
             case "save":
-                guard let value = msg["state"] as? [String:Any], value["meals"] is [Any], value["products"] is [Any] else { throw Failure("Invalid journal") }
-                try save(JSONSerialization.data(withJSONObject: value), to: journal)
-                replyHandler(true,nil)
+                let result = try writeJournal(msg)
+                if let revision = result["revision"] as? String { journalRevision = revision }
+                replyHandler(result,nil)
             case "checkUpdate", "installUpdate":
                 try update(install: msg["op"] as? String == "installUpdate", reply: replyHandler)
             case "restartUpdate":

@@ -25,6 +25,7 @@ const REFERENCES = [
   },
   "kcal": 369,
   "protein": 14.1,
+  "fiber": 12,
   "carbs": 57.2,
   "fat": 6.7
  },
@@ -54,6 +55,7 @@ const REFERENCES = [
   },
   "kcal": 63,
   "protein": 3.4,
+  "fiber": 0,
   "carbs": 4.5,
   "fat": 3.5
  },
@@ -83,6 +85,7 @@ const REFERENCES = [
   },
   "kcal": 116,
   "protein": 2.7,
+  "fiber": 0.8,
   "carbs": 25.3,
   "fat": 0.2
  },
@@ -112,6 +115,7 @@ const REFERENCES = [
   },
   "kcal": 892,
   "protein": 0.2,
+  "fiber": 0,
   "carbs": 0,
   "fat": 99
  },
@@ -141,6 +145,7 @@ const REFERENCES = [
   },
   "kcal": 88,
   "protein": 1.1,
+  "fiber": 2,
   "carbs": 19.7,
   "fat": 0.2
  },
@@ -170,6 +175,7 @@ const REFERENCES = [
   },
   "kcal": 17,
   "protein": 2.8,
+  "fiber": 3,
   "carbs": 0.1,
   "fat": 0
  },
@@ -199,6 +205,7 @@ const REFERENCES = [
   },
   "kcal": 148,
   "protein": 12.9,
+  "fiber": 0,
   "carbs": 0.3,
   "fat": 10.5
  },
@@ -228,6 +235,7 @@ const REFERENCES = [
   },
   "kcal": 601,
   "protein": 21.2,
+  "fiber": 11,
   "carbs": 6.6,
   "fat": 52.1
  },
@@ -257,6 +265,7 @@ const REFERENCES = [
   },
   "kcal": 223,
   "protein": 19.9,
+  "fiber": 0,
   "carbs": 0,
   "fat": 15.9
  },
@@ -286,6 +295,7 @@ const REFERENCES = [
   },
   "kcal": 34,
   "protein": 0.5,
+  "fiber": 2,
   "carbs": 6.6,
   "fat": 0.2
  },
@@ -315,6 +325,7 @@ const REFERENCES = [
   },
   "kcal": 51,
   "protein": 1,
+  "fiber": 5,
   "carbs": 7.5,
   "fat": 0.9
  },
@@ -344,6 +355,7 @@ const REFERENCES = [
   },
   "kcal": 191,
   "protein": 1.8,
+  "fiber": 3,
   "carbs": 0.4,
   "fat": 19.6
  },
@@ -373,6 +385,7 @@ const REFERENCES = [
   },
   "kcal": 26,
   "protein": 2.9,
+  "fiber": 3,
   "carbs": 2.2,
   "fat": 0
  },
@@ -402,6 +415,7 @@ const REFERENCES = [
   },
   "kcal": 21,
   "protein": 2.4,
+  "fiber": 2,
   "carbs": 1.8,
   "fat": 0
  },
@@ -431,6 +445,7 @@ const REFERENCES = [
   },
   "kcal": 25,
   "protein": 0,
+  "fiber": 2,
   "carbs": 5.3,
   "fat": 0
  },
@@ -460,6 +475,7 @@ const REFERENCES = [
   },
   "kcal": 24,
   "protein": 0,
+  "fiber": 2,
   "carbs": 5.1,
   "fat": 0
  },
@@ -489,6 +505,7 @@ const REFERENCES = [
   },
   "kcal": 133,
   "protein": 4.2,
+  "fiber": 1,
   "carbs": 23.6,
   "fat": 2.1
  },
@@ -518,6 +535,7 @@ const REFERENCES = [
   },
   "kcal": 347,
   "protein": 11.9,
+  "fiber": 4,
   "carbs": 69.8,
   "fat": 1.3
  },
@@ -547,6 +565,7 @@ const REFERENCES = [
   },
   "kcal": 46,
   "protein": 0,
+  "fiber": 3,
   "carbs": 10.1,
   "fat": 0
  },
@@ -576,6 +595,7 @@ const REFERENCES = [
   },
   "kcal": 680,
   "protein": 14.1,
+  "fiber": 7,
   "carbs": 2.8,
   "fat": 66.5
  },
@@ -605,6 +625,7 @@ const REFERENCES = [
   },
   "kcal": 621,
   "protein": 22.8,
+  "fiber": 5,
   "carbs": 13.1,
   "fat": 51.8
  },
@@ -634,6 +655,7 @@ const REFERENCES = [
   },
   "kcal": 41,
   "protein": 0.9,
+  "fiber": 2,
   "carbs": 8.2,
   "fat": 0.1
  },
@@ -663,6 +685,7 @@ const REFERENCES = [
   },
   "kcal": 149,
   "protein": 13,
+  "fiber": 0,
   "carbs": 0.3,
   "fat": 10.7
  },
@@ -691,6 +714,7 @@ const REFERENCES = [
   },
   "kcal": 90,
   "protein": 6.9,
+  "fiber": 4,
   "carbs": 12.4,
   "fat": 0.5
  },
@@ -720,6 +744,7 @@ const REFERENCES = [
   },
   "kcal": 359,
   "protein": 8.5,
+  "fiber": 3,
   "carbs": 78.4,
   "fat": 0.7
  },
@@ -749,6 +774,7 @@ const REFERENCES = [
   },
   "kcal": 13,
   "protein": 0.4,
+  "fiber": 2,
   "carbs": 2,
   "fat": 0
  },
@@ -778,6 +804,7 @@ const REFERENCES = [
   },
   "kcal": 97,
   "protein": 13,
+  "fiber": 0,
   "carbs": 1.5,
   "fat": 4.3
  },
@@ -807,6 +834,7 @@ const REFERENCES = [
   },
   "kcal": 744,
   "protein": 1,
+  "fiber": 0,
   "carbs": 0.5,
   "fat": 82
  }
@@ -837,6 +865,7 @@ const REFERENCES = [
  },
  "kcal": 162,
  "protein": 19.9,
+  "fiber": 0,
  "carbs": 0.1,
  "fat": 9.1
 }];

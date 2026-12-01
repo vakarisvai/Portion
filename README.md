@@ -27,12 +27,22 @@ Portion checks at launch and hourly while its window is visible. **Check for upd
 
 Updates pause if the clone has local source changes or diverging commits. A standalone app or a clone tracking a static `.bundle` file needs a clone connected to the shared Git remote for ongoing updates.
 
+## Connect a phone
+
+On the Mac, open **Phone sharing → Start sharing**. Put the phone on the same private Wi-Fi and scan the QR code in its camera, or type the displayed HTTPS address in its browser. The browser may ask about the local certificate. Verify its SHA-256 fingerprint against **Verify this Mac’s certificate** before accepting it. Enter the eight-digit pairing code within five minutes. Keep the Mac awake and Portion open. If macOS asks for Local Network or incoming-connection access when starting the listener, allow it for your private network.
+
+The phone and Mac use the same journal, including products, meals and goals. Both can add entries. Idle screens check for changes about every eight seconds. **Refresh journal** loads changes immediately. If both devices edit the same entry, close the editor, refresh and review it. The Mac runs AI requests. To end access or pair another phone, use **Stop sharing** and start a new session. Quitting Portion ends the session. The helper uses Apple’s Command Line Tools Python 3 and the system OpenSSL. A private IPv4 Wi-Fi or Ethernet interface and local TCP port 8742 are required; guest networks with client isolation can prevent pairing.
+
 ## Using Portion
 
-- **Product library** stores your package price in euros, net weight in grams, and label values per 100 g. Enter label calories when available. Leaving calories blank uses 4 kcal/g for protein and carbohydrate and 9 kcal/g for fat. The four starter products have example prices.
+- **Product library** stores your package price in euros, net weight in grams, and label values per 100 g. Enter label calories when available. Leaving calories blank uses 4 kcal/g for protein and carbohydrate and 9 kcal/g for fat, plus 2 kcal/g for known fiber. Use the digestible carbohydrate amount on an EU label. The four starter products have example prices.
 - **Meal builder** lets you drag sliders or enter exact weights. The initial breakfast is an unsaved example. Give a meal a name and date, then choose **Save meal**.
 - **Meal history** stores a copy of each ingredient, price and nutrient profile at the time of logging. Expand a meal to see its ingredients or remove an incorrect entry.
 - **Nutrition assistant** uses your Mac’s existing Qwen3 8B weights and llama.cpp installation. Choose a history period, review the vitamin and mineral table, and ask questions. The first reply can take a few minutes. Follow-up questions share the current conversation until you change the period or quit.
+
+### Dietary fiber
+
+Enter **Fiber (g per 100 g)** from the package or use the selected reference food’s fiber value. Enter 0 for a known zero and leave an unknown amount blank. Portions scale fiber alongside protein, carbs and fat in the builder, history and daily summaries. A partial total includes only known values. Historical meals retain their saved composition. Reference data come from the [Norwegian Food Composition Table](https://www.matvaretabellen.no/en/); the calculated energy factors follow [Annex XIV of Regulation (EU) 1169/2011](https://www.legislation.gov.uk/eur/2011/1169/annex/XIV/adopted/data.xht).
 
 ### Log a product by the piece
 
