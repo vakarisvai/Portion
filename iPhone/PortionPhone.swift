@@ -3,7 +3,7 @@ import AppIntents
 
 struct SyncPortion: AppIntent {
     static var title: LocalizedStringResource = "Sync Portion"
-    static var description = IntentDescription("Send queued meals to your paired Mac over Wi-Fi.")
+    static var description = IntentDescription("Send queued meals to your paired computer over Wi-Fi.")
     static var openAppWhenRun = false
 
     @MainActor func perform() async throws -> some IntentResult {
@@ -50,8 +50,8 @@ struct MealLog: View {
         NavigationStack {
             Form {
                 if queue.state.mac == nil {
-                    Section("Pair with your Mac") {
-                        Text("Open Phone sharing in Portion on your Mac. Start sharing, expand “Pair the offline iPhone app”, then scan its QR code with the iPhone Camera.")
+                    Section("Pair with your computer") {
+                        Text("Open Phone sharing in Portion on your computer. Start sharing, expand “Pair the offline phone app”, then scan its QR code with the iPhone Camera.")
                     }
                 } else {
                     Section("Meal") {
@@ -107,7 +107,7 @@ struct MealLog: View {
                 do { invitation = try Invitation(url) } catch { queue.status = error.localizedDescription }
             }
             .alert(item:$invitation) { invite in
-                Alert(title:Text("Pair with this Mac?"), message:Text(invite.address.absoluteString),
+                Alert(title:Text("Pair with this computer?"), message:Text(invite.address.absoluteString),
                       primaryButton:.default(Text("Pair")) {
                         Task {
                             do {

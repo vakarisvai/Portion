@@ -1,6 +1,13 @@
 # Portion
 
-Portion is a free local meal journal for macOS. Each macOS user has a separate product library, set of goals, and meal history.
+Portion is a local meal journal for macOS and Windows. Each desktop account has its own product library, goals, and meals. An iPhone or Android phone can use the full journal in a browser on the same private Wi-Fi. The optional phone apps can also log meals away from home and sync them later.
+
+| Device | Getting started |
+| --- | --- |
+| Mac | Open **Portion.app**, or build it from the clone using the steps below. |
+| Windows 10/11 | Install Python 3.10+ with the Windows Python launcher, then double-click **Start Portion.cmd** in the project folder. |
+| iPhone or Android on home Wi-Fi | Start **Phone sharing** on either computer, then scan the browser QR code and enter the pairing code. |
+| Offline phone logging | Pair the iOS 16+ or Android 8+ companion with either computer. See the installation steps below. |
 
 ## Run on your Mac
 
@@ -19,6 +26,14 @@ ollama serve
 
 If Ollama is already running, skip the server command. In another Terminal run `ollama pull qwen3:8b` once. The model download takes several gigabytes. You can stop the Ollama server after the download. Portion reads the local model directly.
 
+## Run on Windows
+
+Clone or extract the whole project folder. **Start Portion.cmd** creates a Python environment under `%LOCALAPPDATA%\Portion\runtime` and installs the TLS and QR-code dependencies on first launch. First-time setup requires internet access. For a first launch with Python already installed and no internet connection, run `py -3 -B windows\host.py` from the project folder for desktop journaling. Use the launcher to install the phone-sharing dependencies when internet is available. The launcher opens the journal in your default browser. Keep its console window open while using the app. If the browser does not open, use the local link printed in the console.
+
+Meals, products and daily goals are stored in `%LOCALAPPDATA%\Portion\journal.json`. Both desktop apps use the same journal format. To transfer an existing journal, close both apps and back up the destination journal before copying the file. The planner and bundled food data work offline. To use the optional local AI assistant, install Ollama for Windows, run `ollama pull qwen3:8b`, and keep Ollama running.
+
+Choose **Phone sharing → Start sharing** to enable the private HTTPS listener. Allow inbound TCP port 8742 on your private network if Windows Firewall prompts. On a PC with several network adapters or a VPN, you can set `PORTION_LAN_IP` to the PC’s private Wi-Fi IPv4 address before launching. The desktop browser itself uses loopback port 8741. To update a Git clone, close Portion, run `git pull`, then launch it again.
+
 ## Receive updates from Git
 
 Clone the shared remote repository, run `./build.command`, and launch **Portion.app** from that clone. Each friend follows the upstream of their checked-out branch. A private repository requires Git credentials that already work from their Mac. For an older clone, pull and rebuild once to get the update button.
@@ -29,19 +44,27 @@ Updates pause if the clone has local source changes or diverging commits. A stan
 
 ## Connect a phone
 
-On the Mac, open **Phone sharing → Start sharing**. Put the phone on the same private Wi-Fi and scan the QR code in its camera, or type the displayed HTTPS address in its browser. The browser may ask about the local certificate. Verify its SHA-256 fingerprint against **Verify this Mac’s certificate** before accepting it. Enter the eight-digit pairing code within five minutes. Keep the Mac awake and Portion open. If macOS asks for Local Network or incoming-connection access when starting the listener, allow it for your private network.
+On either desktop, open **Phone sharing → Start sharing**. Put the phone on the same private Wi-Fi and scan the browser QR code or type the HTTPS address. If the browser asks about the local certificate, verify its SHA-256 fingerprint against **Verify this computer’s certificate** before accepting it. Enter the eight-digit code within five minutes. Keep the computer awake with Portion running.
 
-The phone and Mac use the same journal, including products, meals and goals. Both can add entries. Idle screens check for changes about every eight seconds. **Refresh journal** loads changes immediately. If both devices edit the same entry, close the editor, refresh and review it. The Mac runs AI requests. To end access or pair another phone, use **Stop sharing** and start a new session. Quitting Portion ends the browser session. The helper uses Apple’s Command Line Tools Python 3 and the system OpenSSL. A private IPv4 Wi-Fi or Ethernet interface and local TCP port 8742 are required; guest networks with client isolation can prevent pairing.
+Both devices use the same journal. Idle screens check for changes about every eight seconds. **Refresh journal** loads changes immediately. If both devices edit the same entry, close the editor, refresh and review it. The computer runs AI requests. To get a fresh pairing code, stop and restart sharing. This ends existing live browser sessions. A private IPv4 interface and local TCP port 8742 are required. Guest networks that isolate devices can prevent pairing. macOS uses the Command Line Tools Python and system OpenSSL for its phone listener.
 
 ### Offline logging on iPhone
 
-The iPhone companion caches your Mac’s product library. Choose products and weights, then save a named meal while away. The queue survives closing the app. **Sync now** sends it over your local network and refreshes the product list. Queued meals keep their original logging date. The Mac acknowledges each saved meal by ID so an interrupted upload can retry safely.
+1. On a Mac with Xcode, open `iPhone/Portion.xcodeproj`. Choose your signing team under **Signing & Capabilities** and a unique bundle identifier if prompted. Select your iPhone (iOS 16 or later) and click **Run**. Once installed, the iPhone app can pair with a Mac or Windows PC. An iPhone user with only a Windows PC can use the live browser journal directly.
+2. On the journal computer, open **Phone sharing → Pair the offline phone app** after starting sharing. Scan that QR code using the iPhone Camera, confirm pairing in Portion, and allow local network access. The first sync downloads the library.
+3. To sync when you arrive home, create a personal automation in **Shortcuts → Automation**. Choose **Wi-Fi**, select your home network, and add **Sync Portion**. On iOS 16, tap the automation notification to run it. On iOS 17 or later, choose **Run Immediately**. iOS may also schedule background retries.
 
-1. Open `iPhone/Portion.xcodeproj` in Xcode. Select your signing team under **Signing & Capabilities** and a unique bundle identifier if prompted. Select your iPhone (iOS 16 or later) and click **Run**.
-2. Connect both devices to home Wi-Fi. On the Mac choose **Phone sharing → Start sharing → Pair the offline iPhone app**. Scan that QR code using the iPhone Camera, confirm pairing in Portion, and allow local network access. The first sync downloads the library. Restart sharing to generate a fresh pairing code if needed.
-3. On iPhone, create a personal automation in **Shortcuts → Automation**. Choose **Wi-Fi**, select your home network, and add the **Sync Portion** action. On iOS 16, tap the automation notification to run it when you get home. On iOS 17 or later, choose **Run Immediately** for hands-free delivery. Running the action once at home lets you verify the connection before relying on it.
+### Offline logging on Android
 
-Keep the Mac awake with Portion open and sharing enabled for delivery. If the Mac is asleep when you arrive, the queue persists. iOS can schedule a later background refresh, and reopening the app or tapping **Sync now** retries. Background refresh timing is controlled by iOS. Mac sharing resumes on launch for a paired iPhone unless you chose **Stop sharing**. **Forget paired iPhone** revokes its access. If the Mac’s local IP or certificate changes, scan a fresh iPhone code for the same Mac. Android can use the existing live browser connection.
+1. Open the `android` folder in Android Studio on your computer. Use the Android SDK 35 platform, JDK 17 and Gradle 8.9. Select an Android 8 or later phone and click **Run**. With the SDK and Gradle 8.9 installed, `gradle -p android :app:assembleDebug` also builds an APK at `android/app/build/outputs/apk/debug/app-debug.apk` from the project root.
+2. Start sharing on the Mac or Windows PC and expand **Pair the offline phone app**. Scan the offline QR code with the Android camera, or paste its pairing link into the app. Confirm the computer address. Sync once at home to cache the product library.
+3. Name a meal, choose the date, add products and weights, then tap **Save meal**. Android stores it on the phone and schedules a background retry when a network is available. Android controls when the job runs. **Sync now** retries immediately and refreshes the product list.
+
+On both phones, the queue survives closing the app and keeps the original meal date and product snapshots. The computer acknowledges each meal by ID so an interrupted upload can retry safely. If the computer is asleep, reopen the phone app or tap **Sync now** after it wakes. One iPhone and one Android can stay paired at the same time. Pairing another device of the same type replaces its credentials. **Stop sharing** pauses connections. **Forget paired phones** revokes both offline apps. Scan a new code from the same computer after an address or certificate change.
+
+### Verify platform builds
+
+Run `node --test tests/planner.test.cjs` for the meal planner. Install `windows/requirements.txt` and run `python -B tests/test_platforms.py -v` for desktop journal, TLS and phone sync checks. On a GitHub clone with Actions enabled, the manual **Build and verify Portion** workflow runs Windows tests, builds the Mac and iPhone simulator targets, and builds an Android debug APK. For ongoing use, build Android updates with the same signing key so they install over your existing app and queue.
 
 ## Using Portion
 
@@ -74,14 +97,14 @@ Set **Use in meal suggestions** in a product’s editor to assign it a recipe ro
 
 The app includes 29 offline food profiles. In a product’s editor, **Suggest match with local AI** compares its name with reference foods. Check the preparation and fortification before saving. The selected profile supplies estimated amounts for up to 19 vitamins and minerals. Unmatched foods can still be logged.
 
-**Download full food table** in the library retrieves a public English-language catalog and caches it on your Mac. This optional download sends a request for the same file for every user. Product names, meals and questions stay on the device. Source: [Norwegian Food Composition Table](https://www.matvaretabellen.no/en/api/).
+**Download full food table** in the library retrieves a public English-language catalog and caches it on your computer. This optional download sends a request for the same file for every user. Product names, meals and questions stay on the device. Source: [Norwegian Food Composition Table](https://www.matvaretabellen.no/en/api/).
 
 Nutrient averages use days with at least one logged meal. Coverage shows how many ingredient portions have a value for each nutrient. A known zero counts toward coverage. Partial days, generic food matches and incomplete nutrient data limit interpretation. Comparisons use adult food-label reference values from [Regulation (EU) 1169/2011, Annex XIII](https://www.legislation.gov.uk/eur/2011/1169/annex/XIII/adopted/data.xht). A food log alone cannot establish a deficiency.
 
 ## Local files
 
-Products and meals are stored in `~/Library/Application Support/Portion/journal.json`. To back up your history, quit Portion and copy that file. Chat is kept in memory while the app is open.
+On macOS, products and meals are stored in `~/Library/Application Support/Portion/journal.json`. To back up your history, quit Portion and copy that file. Chat is kept in memory while the app is open.
 
-The local AI reads the installed `qwen3:8b` model under `~/.ollama/models` and runs Homebrew’s `llama-completion` in offline mode. It requires no API key or running Ollama server.
+On macOS, the local AI reads the installed `qwen3:8b` model under `~/.ollama/models` and runs Homebrew’s `llama-completion` in offline mode. It requires no API key or running Ollama server.
 
 A source clone includes only the app code, starter foods and reference data. Your journal, settings and AI model live outside the repository.

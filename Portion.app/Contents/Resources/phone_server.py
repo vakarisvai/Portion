@@ -1,4 +1,4 @@
-"""Private HTTPS companion. The Mac app owns the journal and handles every data request."""
+"""Private HTTPS companion shared by the macOS and Windows journal hosts."""
 import hashlib
 import hmac
 import ipaddress
@@ -116,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
@@ -140,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             if not self.authenticated():
                 return self.send(200, (ROOT/"pair.html").read_bytes(), "text/html; charset=utf-8")
-            page = (ROOT/"index.html").read_text().replace("connect-src 'none'", "connect-src 'self'")
+            page = (ROOT/"index.html").read_text(encoding="utf-8").replace("connect-src 'none'", "connect-src 'self'")
             page = page.replace('<script src="foods.js">', '<script src="phone-client.js"></script><script src="foods.js">')
             for script in ('updates.js', 'phone-sharing.js'):
                 page = page.replace('<script src="'+script+'"></script>', '')
@@ -153,20 +153,23 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.headers.get("Host") != self.server.authority or self.headers.get("Origin") != "https://" + self.server.authority:
             return self.send(403)
-        if self.path not in {"/pair", "/rpc", "/iphone/pair", "/iphone/sync"}:
+        if self.path not in {"/pair", "/rpc", "/iphone/pair", "/iphone/sync", "/android/pair", "/android/sync"}:
             return self.send(404)
         if self.path == "/rpc" and not self.authenticated():
-            return self.answer(401, {"error":"Pair this browser with your Mac again."})
-        if self.path == "/iphone/sync":
+            return self.answer(401, {"error":"Pair this browser with your computer again."})
+        device_file = self.server.device_file
+        if self.path.startswith("/android/"):
+            device_file = device_file.with_name("android.sha256")
+        if self.path in {"/iphone/sync", "/android/sync"}:
             bearer = self.headers.get("Authorization", "")
             digest = hashlib.sha256(bearer.encode()).hexdigest()
             try:
-                allowed = self.server.device_file.read_text()
+                allowed = device_file.read_text()
             except FileNotFoundError:
                 allowed = ""
             if not hmac.compare_digest(digest, allowed):
-                return self.answer(401, {"error":"Pair the iPhone again in Phone sharing."})
-        pairing = self.path in {"/pair", "/iphone/pair"}
+                return self.answer(401, {"error":"Pair this phone again in Phone sharing."})
+        pairing = self.path in {"/pair", "/iphone/pair", "/android/pair"}
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not (0 < size <= (256 if pairing else 32 * 1024 * 1024)):
@@ -181,20 +184,20 @@ class Handler(BaseHTTPRequestHandler):
         if pairing:
             with self.server.guard:
                 if self.server.attempts >= 8 or self.server.code is None or time.monotonic() > self.server.deadline:
-                    return self.answer(403, {"error":"Start a new sharing session on the Mac to pair."})
+                    return self.answer(403, {"error":"Start a new sharing session on the computer to pair."})
                 if data.get("code") != self.server.code:
                     self.server.attempts += 1
-                    return self.answer(403, {"error":"Check the pairing code shown on the Mac."})
+                    return self.answer(403, {"error":"Check the pairing code shown on the computer."})
                 self.server.code = None
-                if self.path == "/iphone/pair":
+                if self.path in {"/iphone/pair", "/android/pair"}:
                     token = secrets.token_urlsafe(32)
                     digest = hashlib.sha256(("Bearer "+token).encode()).hexdigest()
                     with tempfile.NamedTemporaryFile(dir=self.server.device_file.parent, delete=False, mode="w") as f:
                         f.write(digest)
-                    os.replace(f.name, self.server.device_file)
+                    os.replace(f.name, device_file)
                     return self.answer(200, {"token":token, "journalID":self.server.journal_id})
                 return self.send(200, b'{}', cookie="__Host-portion="+self.server.token+"; Secure; HttpOnly; SameSite=Strict; Path=/")
-        if self.path == "/iphone/sync":
+        if self.path in {"/iphone/sync", "/android/sync"}:
             data = {"op":"phoneMeals", "meals":data.get("meals")}
         elif not isinstance(data.get("op"), str) or data["op"] not in OPERATIONS:
             return self.send(403)
@@ -202,30 +205,40 @@ class Handler(BaseHTTPRequestHandler):
             reply = self.server.bridge.request(data)
             self.answer(400 if "error" in reply else 200, reply)
         except queue.Empty:
-            self.answer(503, {"error":"The Mac did not respond. Refresh before retrying."})
+            self.answer(503, {"error":"The computer did not respond. Refresh before retrying."})
 
 
-def main():
-    host = lan_address()
-    identity, digest = certificate(Path(sys.argv[1]), host)
+def start_server(host, directory, identity, bridge):
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain(identity)
-    with PhoneServer((host, PORT), Handler) as server:
-        server.authority = f"{host}:{PORT}"
-        directory = Path(sys.argv[1])
-        server.device_file = directory / "iphone.sha256"
-        journal_id = directory / "journal-id"
-        if not journal_id.exists():
-            journal_id.write_text(secrets.token_hex(16))
-        server.journal_id = journal_id.read_text()
-        server.tls = tls
-        server.code = f"{secrets.randbelow(100000000):08d}"
-        server.deadline = time.monotonic() + 300
-        server.attempts = 0
-        server.guard = threading.Lock()
-        server.token = secrets.token_urlsafe(32)
-        server.bridge = Bridge()
+    journal_id = directory / "journal-id"
+    if not journal_id.exists():
+        with tempfile.NamedTemporaryFile(dir=directory, mode="w", delete=False) as out:
+            out.write(secrets.token_hex(16))
+        os.replace(out.name, journal_id)
+    value = journal_id.read_text()
+    if not re.fullmatch(r"[a-f0-9]{32}", value):
+        raise ValueError("The saved phone pairing identity is unreadable.")
+    server = PhoneServer((host, PORT), Handler)
+    server.authority = f"{host}:{server.server_port}"
+    server.device_file = directory / "iphone.sha256"
+    server.journal_id = value
+    server.tls = tls
+    server.code = f"{secrets.randbelow(100000000):08d}"
+    server.deadline = time.monotonic() + 300
+    server.attempts = 0
+    server.guard = threading.Lock()
+    server.token = secrets.token_urlsafe(32)
+    server.bridge = bridge
+    return server
+
+
+def main():
+    directory = Path(sys.argv[1])
+    host = lan_address()
+    identity, digest = certificate(directory, host)
+    with start_server(host, directory, identity, Bridge()) as server:
         print(json.dumps({"url":"https://"+server.authority, "code":server.code, "fingerprint":digest}), flush=True)
         threading.Thread(target=server.bridge.receive, daemon=True).start()
         server.serve_forever()

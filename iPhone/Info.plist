@@ -11,7 +11,7 @@
 <key>CFBundleURLName</key><string>local.portion.journal.pair</string>
 <key>CFBundleURLSchemes</key><array><string>portionjournal</string></array>
 </dict></array>
-<key>NSLocalNetworkUsageDescription</key><string>Portion syncs meals with your paired Mac on your home Wi-Fi.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Portion syncs meals with your paired computer on your home Wi-Fi.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 <key>UIApplicationSceneManifest</key><dict>
 <key>UIApplicationSupportsMultipleScenes</key><false/>

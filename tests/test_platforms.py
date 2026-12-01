@@ -1,0 +1,176 @@
+"""Desktop journal, browser pairing and both native phone protocols."""
+import hashlib
+import http.client
+import io
+import json
+from pathlib import Path
+import secrets
+import socket
+import ssl
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"windows"))
+import host
+import phone_server as phone
+
+FOOD = {"id":"p","name":"Oats","price":2,"pack":500,"kcal":370,"carbs":62,"protein":13,"fat":7}
+INITIAL = {"version":1,"products":[FOOD],"meals":[]}
+
+
+class Wire:
+    def __init__(self, data):
+        self.input, self.output = io.BytesIO(data), io.BytesIO()
+    def makefile(self,*args): return self.input
+    def sendall(self,data): self.output.write(data)
+
+
+def exchange(handler,server,path,body=None,cookie=None,token=None,origin=None):
+    raw = json.dumps(body).encode() if body is not None else b""
+    method = "POST" if body is not None else "GET"
+    lines = [f"{method} {path} HTTP/1.0",f"Host: {server.authority}"]
+    if body is not None:
+        scheme = "http" if handler==host.DesktopPage else "https"
+        lines += ["Content-Type: application/json",f"Content-Length: {len(raw)}","Origin: "+(origin or scheme+"://"+server.authority)]
+    if cookie: lines.append("Cookie: "+cookie)
+    if token: lines.append("Authorization: Bearer "+token)
+    wire = Wire(("\r\n".join(lines)+"\r\n\r\n").encode()+raw)
+    handler(wire,("127.0.0.1",1234),server)
+    response = http.client.HTTPResponse(Wire(wire.output.getvalue()))
+    response.begin()
+    return response,response.read()
+
+
+class PlatformTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+        self.host = host.Host(self.directory)
+        self.desktop = SimpleNamespace(host=self.host,authority="127.0.0.1:8741",token="desktop",launch_key="launch")
+        self.host.devices.mkdir()
+        self.lan = SimpleNamespace(authority="192.168.1.15:8742",guard=threading.Lock(),
+            token=secrets.token_urlsafe(),device_file=self.host.devices/"iphone.sha256",journal_id="test",
+            attempts=0,code="12345678",deadline=time.monotonic()+300,bridge=self.host)
+        response,_=exchange(host.DesktopPage,self.desktop,"/open/launch")
+        self.assertEqual(response.status,303)
+        self.cookie=response.getheader("Set-Cookie").split(";")[0]
+        self.desktop_op("save",state=INITIAL)
+
+    def desktop_op(self,op,**args):
+        response,data=exchange(host.DesktopPage,self.desktop,"/rpc",dict(op=op,**args),cookie=self.cookie)
+        self.assertEqual(response.status,200,data)
+        return json.loads(data)["value"]
+
+    def test_browser_pages_and_concurrent_save(self):
+        response,_=exchange(host.DesktopPage,self.desktop,"/rpc",{"op":"load"})
+        self.assertEqual(response.status,403)
+        response,html=exchange(host.DesktopPage,self.desktop,"/",cookie=self.cookie)
+        self.assertIn(b'desktop.js',html)
+        self.assertIn(b'phone-sharing.js',html)
+        for script in ("app.js","desktop.js","phone-sharing.js"):
+            self.assertEqual(exchange(host.DesktopPage,self.desktop,"/"+script,cookie=self.cookie)[0].status,200)
+        response,_=exchange(phone.Handler,self.lan,"/pair",{"code":"12345678"})
+        cookie=response.getheader("Set-Cookie").split(";")[0]
+        response,html=exchange(phone.Handler,self.lan,"/",cookie=cookie)
+        self.assertIn(b'phone-client.js',html)
+        self.assertNotIn(b'phone-sharing.js',html)
+        before=self.desktop_op("load")
+        result=self.desktop_op("save",state=dict(before,goals={"kcal":2300,"protein":120}),baseRevision=before["revision"])
+        _,data=exchange(phone.Handler,self.lan,"/rpc",dict(op="save",state=before,baseRevision=before["revision"]),cookie=cookie)
+        self.assertEqual(json.loads(data)["value"]["conflict"]["revision"],result["revision"])
+        self.assertEqual(exchange(phone.Handler,self.lan,"/rpc",{"op":"forgetPhone"},cookie=cookie)[0].status,403)
+
+    def test_both_phones_restart_retry_and_revocation(self):
+        credentials={}
+        for platform in ("iphone","android"):
+            self.lan.code="12345678"
+            response,data=exchange(phone.Handler,self.lan,"/"+platform+"/pair",{"code":"12345678"})
+            self.assertEqual(response.status,200)
+            credentials[platform]=json.loads(data)["token"]
+            self.assertIsNone(self.lan.code)
+        meals={}
+        for platform in ("iphone","android"):
+            meal=dict(id=str(uuid.uuid4()),date="2026-12-01",name=platform,items=[dict(product=FOOD,grams=32)])
+            meals[platform]=meal
+            for _ in range(2):
+                response,data=exchange(phone.Handler,self.lan,"/"+platform+"/sync",{"meals":[meal]},token=credentials[platform])
+                self.assertEqual(response.status,200,data)
+                result=json.loads(data)["value"]
+                self.assertEqual(result["accepted"],[meal["id"]])
+                self.assertEqual(result["products"],[FOOD])
+        current=self.desktop_op("load")
+        self.assertEqual(len(current["meals"]),2)
+        self.desktop_op("save",baseRevision=current["revision"],state=dict(current,meals=[],phoneReceipts=[]))
+        self.lan.bridge=host.Host(self.directory)
+        response,_=exchange(phone.Handler,self.lan,"/android/sync",{"meals":[meals["android"]]},token=credentials["android"])
+        self.assertEqual(response.status,200)
+        self.assertEqual(self.lan.bridge.journal.handle({"op":"load"})["meals"],[])
+        self.assertEqual(exchange(phone.Handler,self.lan,"/iphone/sync",{"meals":[]},token=credentials["android"])[0].status,401)
+        self.desktop_op("forgetPhone")
+        for platform,token in credentials.items():
+            self.assertEqual(exchange(phone.Handler,self.lan,"/"+platform+"/sync",{"meals":[]},token=token)[0].status,401)
+
+    def test_atomic_save_failure_leaves_previous_revision(self):
+        before=self.desktop_op("load")
+        with patch("journal.os.replace",side_effect=PermissionError("busy")):
+            reply=self.host.request(dict(op="save",baseRevision=before["revision"],state=dict(before,products=[])))
+        self.assertIn("error",reply)
+        self.assertEqual(self.desktop_op("load"),before)
+        self.assertEqual(host.Host(self.directory).journal.handle({"op":"load"}),before)
+
+    def test_tls_identity_and_handshake_without_a_listener(self):
+        address="192.168.1.15"
+        path,pin=host.identity(self.host.devices,address)
+        self.assertEqual(host.identity(self.host.devices,address),(path,pin))
+        server=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server.load_cert_chain(path)
+        client=ssl.create_default_context(cafile=str(path))
+        cin,cout,sin,sout=(ssl.MemoryBIO() for _ in range(4))
+        caller=client.wrap_bio(cin,cout,server_hostname=address)
+        receiver=server.wrap_bio(sin,sout,server_side=True)
+        for _ in range(10):
+            for peer in (caller,receiver):
+                try:
+                    peer.do_handshake()
+                except ssl.SSLWantReadError:
+                    pass
+            if cout.pending: sin.write(cout.read())
+            if sout.pending: cin.write(sout.read())
+            if caller.version() and receiver.version(): break
+        digest=hashlib.sha256(caller.getpeercert(binary_form=True)).hexdigest().upper()
+        self.assertEqual(digest,pin.replace(":",""))
+        caller.write(b'Portion')
+        sin.write(cout.read())
+        self.assertEqual(receiver.read(),b'Portion')
+
+    def test_tls_and_qr_on_loopback(self):
+        try:
+            with socket.socket() as check: check.bind(("127.0.0.1",0))
+        except PermissionError:
+            self.skipTest("Local listening sockets are disabled in this environment")
+        # Use a spare port to keep this test independent of a running installation.
+        with patch.object(host,"private_address",return_value="127.0.0.1"), patch.object(phone,"PORT",0):
+            info=self.host.sharing("phoneStart")
+        self.addCleanup(self.host.close)
+        self.assertTrue(info["iphoneQR"].startswith("data:image/svg+xml;base64,"))
+        cert=self.host.devices/"127.0.0.1.pem"
+        tls=ssl.create_default_context(cafile=str(cert))
+        port=self.host.server.server_port
+        connection=http.client.HTTPSConnection("127.0.0.1",port,context=tls,timeout=5)
+        self.addCleanup(connection.close)
+        connection.request("POST","/android/pair",json.dumps({"code":info["code"]}),
+                           {"Host":self.host.server.authority,"Origin":info["url"],"Content-Type":"application/json"})
+        response=connection.getresponse()
+        self.assertEqual(response.status,200)
+        self.assertIn("journalID",json.load(response))
+
+
+if __name__=="__main__":
+    unittest.main()

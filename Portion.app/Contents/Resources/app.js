@@ -3,7 +3,10 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const money = v => new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR'}).format(v);
 const fmt = v => new Intl.NumberFormat('en-GB',{maximumFractionDigits:2}).format(v);
-const rpc = (op,body={}) => window.portionPhoneRPC ? window.portionPhoneRPC({op,...body}) : window.webkit.messageHandlers.portion.postMessage({op,...body});
+const rpc = (op,body={}) => {
+  const bridge=window.portionDesktopRPC || window.portionPhoneRPC;
+  return bridge ? bridge({op,...body}) : window.webkit.messageHandlers.portion.postMessage({op,...body});
+};
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 const main=$('main'), dialog=$('dialog');
 let state, page='meal', period=7;
@@ -186,7 +189,7 @@ function libraryView(){
     $('products').querySelectorAll('button').forEach(b=>b.onclick=()=>productForm(state.products.find(p=>p.id===b.dataset.edit)));
   }
   $('query').oninput=draw;draw();$('new').onclick=()=>productForm(null);
-  $('catalogInfo').textContent=`${catalog.length} food profiles available offline from the Norwegian Food Composition Table. ${window.portionPhoneRPC?'Manage the food table on your Mac.':'You can download the full public table once for more matches.'}`;
+  $('catalogInfo').textContent=`${catalog.length} food profiles available offline from the Norwegian Food Composition Table. ${window.portionPhoneRPC?'Manage the food table on your computer.':'You can download the full public table once for more matches.'}`;
   $('download').disabled=downloading;$('download').textContent=downloading?'Downloading…':'Download full food table';
   $('download').onclick=async()=>{downloading=true;libraryView();try{extendCatalog(await rpc('downloadCatalog'));notify('Food reference updated.')}catch(e){notify(e.message)}finally{downloading=false;if(page==='library')libraryView()}};
 }
@@ -256,7 +259,7 @@ function productForm(p,addToMeal=false){
       }
     }
     const original=['name','labelNotes','p','c','f','fiber','k'].map(id=>$(id).value);
-    button.disabled=true;feedback.textContent='Estimating on your Mac…';
+    button.disabled=true;feedback.textContent='Estimating on your computer…';
     try{
       const request=estimateRequest(name,label,known,catalog);
       const answer=await rpc('ai',{system:estimateInstruction,question:request.question});
@@ -286,7 +289,7 @@ function productForm(p,addToMeal=false){
     const name=$('name').value.trim();if(!name){$('name').focus();status.textContent='Enter a product name first.';return}
     const words=name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>1);
     const ranked=choices.map((r,i)=>({i,score:words.filter(w=>r.name.toLowerCase().includes(w)).length})).sort((a,b)=>b.score-a.score).slice(0,45);
-    match.disabled=true;status.textContent='Comparing reference foods on your Mac…';
+    match.disabled=true;status.textContent='Comparing reference foods on your computer…';
     try{
       const answer=await rpc('ai',{system:'Match the product to the same basic food and preparation. Reject unsupported, fortified or mixed products unless a close equivalent is provided. Output only its integer index, or -1 for no match.',question:JSON.stringify({name,options:ranked.map(o=>[o.i,choices[o.i].name])})});
       if(!form.isConnected)return;
@@ -339,7 +342,7 @@ function insightView(){
   main.innerHTML=header('Nutrition assistant')+`<section class="panel"><div class="row"><h2>Logged intake</h2><select id="period" aria-label="History period">${[1,7,30,90].map(n=>`<option ${period===n?'selected':''} value="${n}">${n===1?'Today':'Last '+n+' days'}</option>`).join('')}</select></div><p class="note">${r.selected.length} meals · ${r.days} logged days in this period</p>
   ${r.days?`<details><summary>Vitamin & mineral averages</summary><p class="note">Known amounts per logged day, compared with EU adult label reference values. Coverage counts ingredient portions with data. Partial days and unknown values can lower these estimates.</p>
   <table class="table"><thead><tr><th>Nutrient</th><th>Daily mean</th><th>% reference</th><th>Coverage</th></tr></thead><tbody>${ns.map(n=>`<tr><td>${esc(displayName(n.name))}</td><td>${n.avg===null?'Unknown':fmt(n.avg)+' '+esc(n.unit)}</td><td>${n.pct===null?'—':fmt(n.pct)+'%'}</td><td>${n.known}/${r.items}</td></tr>`).join('')}</tbody></table></details>`:'<p>Save a meal to see your vitamin and mineral averages.</p>'}</section>
-  <section class="panel"><h2>Ask about your meals</h2><div id="thread"></div><form id="ask"><label class="gap">Your question<textarea rows="2" maxlength="600" required id="question" placeholder="Which vitamins look low in my logged meals?"></textarea></label><div class="footer"><button class="primary" ${thinking?'disabled':''}>${thinking?'Thinking on your Mac…':'Ask local AI'}</button><small>Qwen3 · On-device</small></div></form></section>`;
+  <section class="panel"><h2>Ask about your meals</h2><div id="thread"></div><form id="ask"><label class="gap">Your question<textarea rows="2" maxlength="600" required id="question" placeholder="Which vitamins look low in my logged meals?"></textarea></label><div class="footer"><button class="primary" ${thinking?'disabled':''}>${thinking?'Thinking on your computer…':'Ask local AI'}</button><small>Qwen3 · On-device</small></div></form></section>`;
   $('period').disabled=thinking;
   $('period').onchange=e=>{period=+e.target.value;messages=[];insightView()};
   $('thread').innerHTML=messages.map(m=>`<div class="chat"><strong>${m.role==='user'?'You':'Portion'}</strong>${m.role==='assistant'?esc(m.text).replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>'):esc(m.text)}</div>`).join('');

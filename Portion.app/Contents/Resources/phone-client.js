@@ -2,10 +2,10 @@
   const post=async(path,body)=>{
     let response;
     try{response=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
-    catch{throw Error('Cannot reach the Mac. Check Wi-Fi and that Portion is open. Refresh before retrying a save.')}
+    catch{throw Error('Cannot reach the computer. Check Wi-Fi and that Portion is open. Refresh before retrying a save.')}
     if(response.status===401){location.reload();throw Error('Pair again to reconnect.')}
     const result=await response.json();
-    if(!response.ok)throw Error(result.error||'The Mac could not complete this request.');
+    if(!response.ok)throw Error(result.error||'The computer could not complete this request.');
     return result;
   };
   const form=document.getElementById('pair');

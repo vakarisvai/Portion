@@ -7,3 +7,9 @@ journal.lock
 reference.json
 Portion.app/Contents/Resources/build-revision
 .portion-update.*/
+__pycache__/
+android/.gradle/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/

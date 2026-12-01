@@ -27,12 +27,12 @@ struct Invitation: Identifiable {
               raw == "https://\(host):8742", let pin = field("pin"), let code = field("code"),
               pin.range(of:"^[A-Fa-f0-9]{64}$",options:.regularExpression) != nil,
               code.range(of:"^[0-9]{8}$",options:.regularExpression) != nil else {
-            throw PhoneError("Scan the iPhone pairing code shown by Portion on your Mac.")
+            throw PhoneError("Scan the iPhone pairing code shown by Portion on your computer.")
         }
         let bytes = host.split(separator:".").compactMap { UInt8($0) }
         guard bytes.count == 4, bytes.map({String($0)}).joined(separator:".") == host,
               bytes[0] == 10 || bytes[0] == 172 && (16...31).contains(bytes[1]) || bytes[0] == 192 && bytes[1] == 168
-        else { throw PhoneError("Pair with a Mac on your private network.") }
+        else { throw PhoneError("Pair with a computer on your private network.") }
         self.address = address
         self.pin = pin.uppercased()
         self.code = code
@@ -83,7 +83,7 @@ private func post(_ host: URL, pin: String, path: String, token: String? = nil, 
     let (data,response) = try await session.data(for:request)
     let json = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any]
     guard (response as? HTTPURLResponse)?.statusCode == 200, let json else {
-        throw PhoneError(json?["error"] as? String ?? "The Mac could not complete the request.")
+        throw PhoneError(json?["error"] as? String ?? "The computer could not complete the request.")
     }
     return json
 }
@@ -95,7 +95,7 @@ struct CachedFood: Codable, Identifiable {
     let snapshot: Data
     init(_ product: [String:Any]) throws {
         guard let id = product["id"] as? String, let name = product["name"] as? String else {
-            throw PhoneError("The Mac returned an unreadable product.")
+            throw PhoneError("The computer returned an unreadable product.")
         }
         self.id = id
         self.name = name
@@ -163,7 +163,7 @@ struct PhoneState: Codable {
             throw PhoneError("Pairing failed. Restart sharing to get a new code.")
         }
         if !state.meals.isEmpty && state.mac?.journalID != journalID {
-            throw PhoneError("Your queued meals belong to a different Mac. Pair with their original Mac to sync them.")
+            throw PhoneError("Your queued meals belong to a different computer. Pair with their original computer to sync them.")
         }
         var next = state
         if next.mac?.journalID != journalID { next.products = [] }
@@ -198,7 +198,7 @@ struct PhoneState: Codable {
 
     func sync() async throws {
         if let storageError { throw storageError }
-        guard let mac = state.mac else { throw PhoneError("Pair with Portion on your Mac first.") }
+        guard let mac = state.mac else { throw PhoneError("Pair with Portion on your computer first.") }
         guard !busy else { throw PhoneError("Portion is already syncing.") }
         busy = true
         defer { busy = false }
@@ -210,7 +210,7 @@ struct PhoneState: Codable {
             guard let result = response["value"] as? [String:Any],
                   let ids = result["accepted"] as? [String], Set(ids) == Set(batch.map { $0.id.uuidString }),
                   let foods = result["products"] as? [[String:Any]] else {
-                throw PhoneError("The Mac did not confirm these meals. They remain queued.")
+                throw PhoneError("The computer did not confirm these meals. They remain queued.")
             }
             var next = state
             let accepted = Set(ids)

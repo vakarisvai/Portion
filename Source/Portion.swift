@@ -219,7 +219,7 @@ func acceptPhoneMeals(_ message: [String:Any]) throws -> [String:Any] {
     else { throw Failure("Open your journal on the Mac and retry syncing.") }
     let ids = batch.compactMap { $0["id"] as? String }
     guard ids.count == batch.count, ids.allSatisfy({ UUID(uuidString:$0) != nil }), Set(ids).count == ids.count
-    else { throw Failure("The iPhone sent an invalid meal ID.") }
+    else { throw Failure("The phone sent an invalid meal ID.") }
     let accepted = Set(current["phoneReceipts"] as? [String] ?? [])
     let fresh = zip(batch,ids).filter { !accepted.contains($0.1) }
     if !fresh.isEmpty {
@@ -286,7 +286,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         NSApp.activate(ignoringOtherApps: true)
         let page = Bundle.main.url(forResource: "index", withExtension: "html")!
         view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
-        if UserDefaults.standard.bool(forKey:"resumePhoneSharing") && fm.fileExists(atPath:support.appendingPathComponent("Phone Identity/iphone.sha256").path) {
+        if UserDefaults.standard.bool(forKey:"resumePhoneSharing") && ["iphone", "android"].contains(where:{ fm.fileExists(atPath:support.appendingPathComponent("Phone Identity/\($0).sha256").path) }) {
             handle(["op":"phoneStart"]) { _,_ in }
         }
     }
@@ -343,8 +343,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 UserDefaults.standard.set(false,forKey:"resumePhoneSharing")
                 phone.stop(); replyHandler(true,nil)
             case "forgetPhone":
-                let device = support.appendingPathComponent("Phone Identity/iphone.sha256")
-                if fm.fileExists(atPath:device.path) { try fm.removeItem(at:device) }
+                for name in ["iphone", "android"] {
+                    let device = support.appendingPathComponent("Phone Identity/\(name).sha256")
+                    if fm.fileExists(atPath:device.path) { try fm.removeItem(at:device) }
+                }
                 replyHandler(true,nil)
             case "phoneMeals":
                 let result = try acceptPhoneMeals(msg)
