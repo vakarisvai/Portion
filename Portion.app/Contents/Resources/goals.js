@@ -8,7 +8,7 @@ function goalsView() {
     if(Math.abs(n)<0.05)return 'on target';
     return amount(n,unit)+(n>0?' short':' over');
   }
-  main.innerHTML=header('Fill protein')+`
+  main.innerHTML=header('Balance')+`
     <section class="panel"><h2>Daily goals</h2><form id="goalForm"><div class="fields">
     <label>Energy (kcal)<input type="number" step="any" min="1" max="100000" required id="goalKcal" value="${goals?.kcal??''}"></label>
     <label>Protein (g)<input type="number" step="any" min="0" max="10000" required id="goalProtein" value="${goals?.protein??''}"></label>

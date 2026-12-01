@@ -17,7 +17,7 @@ If you already have the built app, double-click **Portion.app** in Finder. To bu
 ./build.command
 ```
 
-The app uses AppKit and WebKit. It has been built and tested on Apple Silicon. Meal logging and Fill protein work without an AI installation. To enable the local AI, install [Homebrew](https://brew.sh/), then run:
+The app uses AppKit and WebKit. It has been built and tested on Apple Silicon. Meal logging and Balance work without an AI installation. To enable the local AI, install [Homebrew](https://brew.sh/), then run:
 
 ```sh
 brew install llama.cpp ollama
@@ -85,9 +85,9 @@ In **Product library**, edit a product and enter its **Average weight per piece*
 
 Open **Product library → New product → Estimate macros from an incomplete label**. Enter the name and any known details in English or Lithuanian. For example, enter *Malta kiauliena* with *Riebalų mažiau nei 10 %, žalia*. You can also enter known macros in their individual fields. Select **Estimate macros with local AI** and review the assumption, estimated macros and calories per 100 g. Enter your pack weight and price and select **Add estimated product to library**. Estimated products stay marked in the library and meal history.
 
-### Fill protein
+### Balance
 
-Open **Fill protein**, enter your daily kcal and protein goals, and save them. Press **Fill protein** to recalculate offers from today’s saved meals and your product library. With calories left, offers that cover the remaining protein and come closest to the calorie goal from below appear first. Equal-calorie options favor less excess protein. When covering protein requires going over calories, the smallest surplus comes first. If protein is already covered, the planner can fill the remaining calories. Choose **Log this portion** or **Log this meal** to save it.
+Open **Balance**, enter your daily kcal and protein goals, and save them. Press **Fill protein** to recalculate offers from today’s saved meals and your product library. With calories left, offers that cover the remaining protein and come closest to the calorie goal from below appear first. Equal-calorie options favor less excess protein. When covering protein requires going over calories, the smallest surplus comes first. If protein is already covered, the planner can fill the remaining calories. Choose **Log this portion** or **Log this meal** to save it.
 
 Meal names and preparation instructions use the selected library products. If a standalone portion leaves calories available, the planner also tries a smaller portion with a compatible side from your library.
 
