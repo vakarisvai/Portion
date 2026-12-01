@@ -19,6 +19,14 @@ ollama serve
 
 If Ollama is already running, skip the server command. In another Terminal run `ollama pull qwen3:8b` once. The model download takes several gigabytes. You can stop the Ollama server after the download. Portion reads the local model directly.
 
+## Receive updates from Git
+
+Clone the shared remote repository, run `./build.command`, and launch **Portion.app** from that clone. Each friend follows the upstream of their checked-out branch. A private repository requires Git credentials that already work from their Mac. For an older clone, pull and rebuild once to get the update button.
+
+Portion checks at launch and hourly while its window is visible. **Check for updates** runs a check immediately. When someone pushes a newer commit to the tracked branch, **Update** builds and verifies the new app, then fast-forwards the clone. **Restart Portion** opens the updated version. Save any unfinished meal before restarting. Your saved library and meals live in Application Support.
+
+Updates pause if the clone has local source changes or diverging commits. A standalone app or a clone tracking a static `.bundle` file needs a clone connected to the shared Git remote for ongoing updates.
+
 ## Using Portion
 
 - **Product library** stores your package price in euros, net weight in grams, and label values per 100 g. Enter label calories when available. Leaving calories blank uses 4 kcal/g for protein and carbohydrate and 9 kcal/g for fat. The four starter products have example prices.

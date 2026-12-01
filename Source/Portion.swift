@@ -57,16 +57,43 @@ final class Model {
     }
 }
 
+// The bundled helper only operates on the clone containing the running app.
+func runUpdate(_ action: String, revision: String) throws -> [String:String] {
+    guard let helper = Bundle.main.url(forResource: "update", withExtension: "sh") else {
+        throw Failure("The updater is missing. Rebuild Portion from its clone.")
+    }
+    let task = Process(), output = Pipe()
+    task.executableURL = URL(fileURLWithPath: "/bin/sh")
+    task.arguments = [helper.path, action, Bundle.main.bundleURL.path, revision]
+    task.standardInput = FileHandle.nullDevice
+    task.standardOutput = output
+    task.standardError = output
+    try task.run()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    task.waitUntilExit()
+    let last = String(decoding: data, as: UTF8.self).split(separator: "\n").last.map(String.init) ?? ""
+    let fields = last.split(separator: "\t", maxSplits: 1)
+    guard task.terminationStatus == 0, fields.count == 2 else {
+        throw Failure(last.isEmpty ? "Update failed. Check the Git clone and retry." : last)
+    }
+    return ["state": String(fields[0]), "detail": String(fields[1])]
+}
+
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     var window: NSWindow!
     var view: WKWebView!
     let model = Model()
     var busy = false
+    var checkingUpdate = false
+    var installingUpdate = false
+    var updateInstalled = false
+    var quitAfterUpdate = false
+    var offeredRevision = ""
     var lockFile: Int32 = -1
     func applicationDidFinishLaunching(_ notice: Notification) {
         do {
             try fm.createDirectory(at: support, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            lockFile = open(support.appendingPathComponent("journal.lock").path, O_CREAT | O_RDWR, 0o600)
+            lockFile = open(support.appendingPathComponent("journal.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
             guard lockFile >= 0 else { throw Failure("Could not open the journal lock file.") }
             if flock(lockFile, LOCK_EX | LOCK_NB) != 0 {
                 guard errno == EWOULDBLOCK else { throw Failure("Could not lock the meal journal.") }
@@ -107,6 +134,37 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         decisionHandler(action.request.url == Bundle.main.url(forResource: "index", withExtension: "html") ? .allow : .cancel)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if installingUpdate { quitAfterUpdate = true; return .terminateLater }
+        return .terminateNow
+    }
+    func update(install: Bool, reply: @escaping (Any?, String?) -> Void) throws {
+        if updateInstalled {
+            reply(["state":"installed","detail":"Restart Portion to use the update."],nil)
+            return
+        }
+        guard !checkingUpdate, !installingUpdate else { throw Failure("An update check is already running.") }
+        guard !install || !offeredRevision.isEmpty else { throw Failure("Check for updates first.") }
+        checkingUpdate = !install
+        installingUpdate = install
+        let revision = offeredRevision
+        offeredRevision = ""
+        DispatchQueue.global(qos: .utility).async {
+            let result = Result { try runUpdate(install ? "install" : "check", revision: revision) }
+            DispatchQueue.main.async {
+                self.checkingUpdate = false
+                self.installingUpdate = false
+                switch result {
+                case .success(let status):
+                    if status["state"] == "available" { self.offeredRevision = status["detail"] ?? "" }
+                    self.updateInstalled = status["state"] == "installed"
+                    reply(status,nil)
+                case .failure(let error): reply(nil,error.localizedDescription)
+                }
+                if self.quitAfterUpdate { NSApp.reply(toApplicationShouldTerminate: true) }
+            }
+        }
+    }
     func applicationWillTerminate(_ notice: Notification) { if let p = model.running, p.isRunning { p.terminate() } }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame, let msg = message.body as? [String:Any] else { replyHandler(nil,"Unknown message"); return }
@@ -119,6 +177,19 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 guard let value = msg["state"] as? [String:Any], value["meals"] is [Any], value["products"] is [Any] else { throw Failure("Invalid journal") }
                 try save(JSONSerialization.data(withJSONObject: value), to: journal)
                 replyHandler(true,nil)
+            case "checkUpdate", "installUpdate":
+                try update(install: msg["op"] as? String == "installUpdate", reply: replyHandler)
+            case "restartUpdate":
+                guard updateInstalled else { throw Failure("Install the update before restarting.") }
+                let relaunch = Process()
+                relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+                relaunch.arguments = ["-c", #"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open "$2""#, "portion-relaunch", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundleURL.path]
+                relaunch.standardInput = FileHandle.nullDevice
+                relaunch.standardOutput = FileHandle.nullDevice
+                relaunch.standardError = FileHandle.nullDevice
+                try relaunch.run()
+                replyHandler(true,nil)
+                NSApp.terminate(nil)
             case "catalog", "downloadCatalog":
                 let cache = support.appendingPathComponent("reference.json")
                 if msg["op"] as? String == "catalog" {

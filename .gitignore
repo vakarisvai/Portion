@@ -5,3 +5,5 @@ Portion.app/Contents/_CodeSignature/
 journal.json
 journal.lock
 reference.json
+Portion.app/Contents/Resources/build-revision
+.portion-update.*/
