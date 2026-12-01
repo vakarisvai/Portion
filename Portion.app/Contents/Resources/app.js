@@ -6,7 +6,10 @@ const fmt = v => new Intl.NumberFormat('en-GB',{maximumFractionDigits:2}).format
 const rpc = (op,body={}) => window.portionPhoneRPC ? window.portionPhoneRPC({op,...body}) : window.webkit.messageHandlers.portion.postMessage({op,...body});
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 const main=$('main'), dialog=$('dialog');
-let state, page='meal', draft=[], mealName='', mealDate=dateKey(), period=7;
+let state, page='meal', period=7;
+const emptyMeal = () => ({rows:[], name:'', date:dateKey()});
+let newMeal = emptyMeal(), editedMeal = null;
+function activeMeal() { return page==='editMeal' ? editedMeal : newMeal; }
 let catalog=[...REFERENCES], messages=[], thinking=false, saving=false, downloading=false;
 let noticeTimer;
 function notify(msg) {
@@ -61,14 +64,17 @@ function modal(title,content){
   if(!dialog.open)dialog.showModal();
 }
 function navigate(next){
+  if(page==='editMeal' && next!==page) editedMeal=null;
   page=next;
-  document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.page===page);if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
-  ({meal:mealView,library:libraryView,history:historyView,goals:goalsView,insights:insightView})[page]();
+  const tab=next==='editMeal'?'history':next;
+  document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.page===tab);if(b.dataset.page===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+  ({meal:mealView,editMeal:mealView,library:libraryView,history:historyView,goals:goalsView,insights:insightView})[page]();
   window.scrollTo(0,0);
 }
 function addIngredient(product) {
+  const draft = activeMeal().rows;
   const row = draft.find(item=>item.id===product.id);
-  const pieceWeight = product.gramsPerPiece;
+  const pieceWeight = (row?.snapshot || product).gramsPerPiece;
   if (!row) {
     draft.push(pieceWeight ? {id:product.id, grams:pieceWeight, pieces:1} : {id:product.id, grams:100});
   } else if (row.pieces !== undefined) {
@@ -79,7 +85,10 @@ function addIngredient(product) {
   }
 }
 function draftItems(){
-  return draft.map(({id,...quantity})=>({...quantity,product:state.products.find(p=>p.id===id)}));
+  return activeMeal().rows.map(({id,snapshot,...quantity})=>{
+    const current=state.products.find(p=>p.id===id);
+    return {...quantity,product:snapshot ? correctedProduct(snapshot,current) : current};
+  });
 }
 function ingredientRow({product,grams,pieces},index) {
   const counted = pieces !== undefined;
@@ -98,14 +107,16 @@ function metrics(t){
   return `<div class="row"><div><small>Meal energy</small><div class="energy"><b id="kcal">${fmt(Math.round(t.kcal))}</b> <span>kcal</span></div></div><div class="end"><small>Meal cost</small><div class="price" id="cost">${money(t.price)}</div></div></div><div class="stats">${[['protein','Protein'],['carbs','Carbs'],['fat','Fat']].map(([key,title])=>`<div><small>${title}</small><b id="${key}">${fmt(t[key])} g</b></div>`).join('')}<div><small>Fiber</small><b id="fiberTotal">${fiberText(t)}</b></div></div>`;
 }
 function mealView(){
+  const editor=activeMeal(), draft=editor.rows;
   const items=draftItems();
-  main.innerHTML=header('Meal builder')+`<section class="summary">${metrics(totals(items))}</section><section class="panel"><div class="row"><h2>Ingredients</h2><button id="add">+ Add ingredient</button></div>${items.length?'':'<p class="empty">Choose a product to start your meal.</p>'}
+  main.innerHTML=header(editor.original?'Edit saved meal':'Meal builder')+`<section class="summary">${metrics(totals(items))}</section><section class="panel"><div class="row"><h2>Ingredients</h2><button id="add">+ Add ingredient</button></div>${items.length?'':'<p class="empty">Choose a product to start your meal.</p>'}
   ${items.map(ingredientRow).join('')}</section>
-  <div class="footer"><label>Meal name<input id="mealName" maxlength="100" placeholder="e.g. Breakfast" value="${esc(mealName)}"></label><label>Meal date<input type="date" id="mealDate" max="${dateKey()}" value="${mealDate}"></label><button class="primary" id="saveMeal">Save meal</button></div>
+  <div class="footer"><label>Meal name<input id="mealName" maxlength="100" placeholder="e.g. Breakfast" value="${esc(editor.name)}"></label><label>Meal date<input type="date" id="mealDate" max="${dateKey()}" value="${esc(editor.date)}"></label>${editor.original?'<button id="cancelMeal">Cancel</button>':''}<button class="primary" id="saveMeal">${editor.original?'Save changes':'Save meal'}</button></div>
   ${items.some(i=>i.product.example)?'<p class="note">Starter products use example prices. Edit them in your product library to match your receipts.</p>':''}`;
   $('add').onclick=picker;
-  $('mealName').oninput=e=>mealName=e.target.value;
-  $('mealDate').oninput=e=>{mealDate=e.target.value;refreshTotals()};
+  if(editor.original)$('cancelMeal').onclick=()=>navigate('history');
+  $('mealName').oninput=e=>editor.name=e.target.value;
+  $('mealDate').oninput=e=>{editor.date=e.target.value;refreshTotals()};
   const numbers=main.querySelectorAll('[data-weight]'), sliders=main.querySelectorAll('[data-slide]');
   function setQuantity(index,value) {
     const row=draft[index];
@@ -136,13 +147,25 @@ function mealView(){
     for(const k of ['protein','carbs','fat'])$(k).textContent=fmt(t[k])+' g';
     $('fiberTotal').textContent=fiberText(t);
     items.forEach((item,i)=>{const t=totals([item]);$('line'+i).textContent=`${item.pieces===undefined?'':'≈ '+fmt(item.grams)+' g · '}${fmt(Math.round(t.kcal))} kcal · ${money(t.price)}`});
-    $('saveMeal').disabled=!items.length||items.some(x=>!(x.grams>=0.01 && x.grams<=100000))||!mealDate||!$('mealDate').validity.valid;
+    $('saveMeal').disabled=!items.length||items.some(x=>!(x.grams>=0.01 && x.grams<=100000))||!editor.date||!$('mealDate').validity.valid;
   }
   refreshTotals();
   $('saveMeal').onclick=async()=>{
-    if(saving)return;
-    const meal={id:uid(),name:mealName.trim()||'Meal',date:mealDate,items:draftItems()};
-    try {await commit({...state,meals:[meal,...state.meals]});draft=[];mealName='';mealDate=dateKey();navigate('history');notify('Meal saved.')}catch(e){notify(e.message)}
+    if(saving || $('saveMeal').disabled)return;
+    const original=editor.original;
+    if(original && !sameEntry(original,state.meals.find(m=>m.id===original.id))){
+      notify('This meal changed on your other device. Cancel and reopen it to edit the latest version.');
+      return;
+    }
+    const meal={...original,id:original?.id||uid(),name:editor.name.trim()||'Meal',date:editor.date,items:draftItems()};
+    const meals=original ? state.meals.map(m=>m.id===meal.id?meal:m) : [meal,...state.meals];
+    try {
+      await commit({...state,meals});
+      const stillOpen=(page==='meal'||page==='editMeal') && activeMeal()===editor;
+      if(!original)newMeal=emptyMeal();
+      if(stillOpen)navigate('history');
+      notify(original?'Meal updated.':'Meal saved.');
+    } catch(e){notify(e.message)}
   };
 }
 function picker(){
@@ -178,7 +201,7 @@ function productForm(p,addToMeal=false){
   <label class="gap">What do you know about this food?<textarea id="labelNotes" maxlength="800" rows="2" placeholder="e.g. Raw ground pork, less than 10% fat. Lithuanian labels work too.">${esc(estimate?.label)}</textarea></label>
   <button type="button" class="gap" id="estimateButton">Estimate macros with local AI</button>
   <p class="note" role="status" id="estimateStatus"></p><button type="button" id="labelInstead" hidden>Use my label values instead</button></details></div>
-  ${field('p','Protein (g per 100 g)',p?.protein,0,100)}${field('c','Carbs (g per 100 g)',p?.carbs,0,100)}${field('f','Fat (g per 100 g)',p?.fat,0,100)}${field('fiber','Fiber (g per 100 g, optional)',p?.fiber,0,100,false)}${field('k','kcal per 100 g (optional)',p?.kcal,0,1000,false)}
+  ${field('p','Protein (g per 100 g)',p?.protein,0,100)}${field('c','Carbs (g per 100 g)',p?.carbs,0,100)}${field('f','Fat (g per 100 g)',p?.fat,0,100)}${field('fiber','Fiber (g per 100 g, optional)',p?.fiber,0,100,false)}${field('k','kcal per 100 g (optional)',p?.energyCalculated ? '' : p?.kcal,0,1000,false)}
   ${field('price','Package price (€)',p?.price,0,100000)}${field('pack','Package weight (g)',p?.pack,0.01,1000000)}</div>
   ${field('gramsPerPiece','Average weight per piece (g, optional)',p?.gramsPerPiece,0.01,100000,false)}
   <details class="gap"><summary>Calculate an average from several pieces</summary>
@@ -284,34 +307,35 @@ function productForm(p,addToMeal=false){
       try{readEstimate('{}',name+' '+estimate.label,{protein,carbs,fat,fiber})}catch(err){status.textContent=err.message;return}
     }
     const gramsPerPiece=$('gramsPerPiece').value ? num('gramsPerPiece') : null;
-    const product={gramsPerPiece,estimate,role:$('role').value,id:p?.id||uid(),name,protein,carbs,fat,fiber,kcal:$('k').value===''?macroEnergy(protein,carbs,fat,fiber):num('k'),pack:num('pack'),price:num('price'),refName:ref?.name||'',source:ref?.source||'',micro:ref?.micro||{}};
+    const product={gramsPerPiece,estimate,role:$('role').value,id:p?.id||uid(),name,protein,carbs,fat,fiber,energyCalculated:$('k').value==='',kcal:$('k').value===''?macroEnergy(protein,carbs,fat,fiber):num('k'),pack:num('pack'),price:num('price'),refName:ref?.name||'',source:ref?.source||'',micro:ref?.micro||{}};
     try{
       await commit({...state,products:p?state.products.map(x=>x.id===p.id?product:x):[...state.products,product]});
-      const row=draft.find(item=>item.id===product.id);
-      if(row && row.pieces!==undefined){
-        if(gramsPerPiece)row.grams=row.pieces*gramsPerPiece;
-        else delete row.pieces;
-      }
       if(addToMeal)addIngredient(product);
       dialog.close();navigate(page);notify('Product saved.');
     }catch(err){status.textContent=err.message}
   };
 }
 function historyView(){
-  const sorted=[...state.meals].sort((a,b)=>b.date.localeCompare(a.date));
+  const sorted=journalMeals(state).sort((a,b)=>b.date.localeCompare(a.date));
   main.innerHTML=header('Meal history','<button id="fillToday">Fill calories</button>')+'<section class="panel">'+(sorted.length?sorted.map(m=>{
     const t=totals(m.items);
-    return `<details class="entry"><summary><span class="row"><span><strong>${esc(m.name)}</strong> <small> · ${esc(m.date)}</small></span><b>${fmt(Math.round(t.kcal))} kcal · ${money(t.price)}</b></span></summary><div class="detail"><p>Protein ${fmt(t.protein)} g · Carbs ${fmt(t.carbs)} g · Fat ${fmt(t.fat)} g · Fiber ${fiberText(t)}</p>${m.items.map(i=>`<p>${esc(i.product.name)}${i.product.estimate?' (estimated macros)':''} · ${i.pieces===undefined?'':fmt(i.pieces)+(i.pieces===1?' piece':' pieces')+' ≈ '}${fmt(i.grams)} g · ${money(totals([i]).price)}</p>`).join('')}<button data-delete="${m.id}" class="gap">Remove meal</button></div></details>`;
+    return `<details class="entry"><summary><span class="row"><span><strong>${esc(m.name)}</strong> <small> · ${esc(m.date)}</small></span><b>${fmt(Math.round(t.kcal))} kcal · ${money(t.price)}</b></span></summary><div class="detail"><p>Protein ${fmt(t.protein)} g · Carbs ${fmt(t.carbs)} g · Fat ${fmt(t.fat)} g · Fiber ${fiberText(t)}</p>${m.items.map(i=>`<p>${esc(i.product.name)}${i.product.estimate?' (estimated macros)':''} · ${i.pieces===undefined?'':fmt(i.pieces)+(i.pieces===1?' piece':' pieces')+' ≈ '}${fmt(i.grams)} g · ${money(totals([i]).price)}</p>`).join('')}<div class="actions gap"><button data-edit-meal="${esc(m.id)}">Edit meal</button><button data-delete="${esc(m.id)}">Remove meal</button></div></div></details>`;
   }).join(''):'<h2>Your saved meals</h2><p class="empty">Save your first meal in the meal builder to see its ingredients, macros and cost here.</p><button id="build">Build a meal</button>')+'</section>';
   $('fillToday').onclick=()=>navigate('goals');
   if($('build'))$('build').onclick=()=>navigate('meal');
+  main.querySelectorAll('[data-edit-meal]').forEach(button=>button.onclick=()=>{
+    const original=state.meals.find(m=>m.id===button.dataset.editMeal);
+    editedMeal={original,name:original.name,date:original.date,
+      rows:original.items.map(({product,...quantity})=>({...quantity,id:product.id,snapshot:product}))};
+    navigate('editMeal');
+  });
   main.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
     modal('Remove this meal?',`<p class="note">This removes ${esc(state.meals.find(m=>m.id===b.dataset.delete).name)} from your history and nutrient totals.</p><div class="actions"><button id="cancel">Keep meal</button><button id="confirm">Remove meal</button></div>`);
     $('cancel').onclick=()=>dialog.close();$('confirm').onclick=async()=>{try{await commit({...state,meals:state.meals.filter(m=>m.id!==b.dataset.delete)});dialog.close();historyView()}catch(e){notify(e.message)}};
   });
 }
 function insightView(){
-  const r=report(state.meals,period), ns=[...r.nutrients].sort((a,b)=>(a.pct??Infinity)-(b.pct??Infinity));
+  const r=report(journalMeals(state),period), ns=[...r.nutrients].sort((a,b)=>(a.pct??Infinity)-(b.pct??Infinity));
   main.innerHTML=header('Nutrition assistant')+`<section class="panel"><div class="row"><h2>Logged intake</h2><select id="period" aria-label="History period">${[1,7,30,90].map(n=>`<option ${period===n?'selected':''} value="${n}">${n===1?'Today':'Last '+n+' days'}</option>`).join('')}</select></div><p class="note">${r.selected.length} meals · ${r.days} logged days in this period</p>
   ${r.days?`<details><summary>Vitamin & mineral averages</summary><p class="note">Known amounts per logged day, compared with EU adult label reference values. Coverage counts ingredient portions with data. Partial days and unknown values can lower these estimates.</p>
   <table class="table"><thead><tr><th>Nutrient</th><th>Daily mean</th><th>% reference</th><th>Coverage</th></tr></thead><tbody>${ns.map(n=>`<tr><td>${esc(displayName(n.name))}</td><td>${n.avg===null?'Unknown':fmt(n.avg)+' '+esc(n.unit)}</td><td>${n.pct===null?'—':fmt(n.pct)+'%'}</td><td>${n.known}/${r.items}</td></tr>`).join('')}</tbody></table></details>`:'<p>Save a meal to see your vitamin and mineral averages.</p>'}</section>
@@ -342,8 +366,8 @@ async function start(){
     state=existing||initialState();
     if(!existing)await commit(state);
     if(!state.meals.length && state.products[0]?.example){
-      draft=state.products.slice(0,2).map((p,i)=>p.gramsPerPiece ? {id:p.id,grams:p.gramsPerPiece,pieces:1} : {id:p.id,grams:i===0?50:100});
-      mealName='Breakfast';
+      newMeal.rows=state.products.slice(0,2).map((p,i)=>p.gramsPerPiece ? {id:p.id,grams:p.gramsPerPiece,pieces:1} : {id:p.id,grams:i===0?50:100});
+      newMeal.name='Breakfast';
     }
     document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
     navigate('meal');

@@ -37,12 +37,12 @@ The phone and Mac use the same journal, including products, meals and goals. Bot
 
 - **Product library** stores your package price in euros, net weight in grams, and label values per 100 g. Enter label calories when available. Leaving calories blank uses 4 kcal/g for protein and carbohydrate and 9 kcal/g for fat, plus 2 kcal/g for known fiber. Use the digestible carbohydrate amount on an EU label. The four starter products have example prices.
 - **Meal builder** lets you drag sliders or enter exact weights. The initial breakfast is an unsaved example. Give a meal a name and date, then choose **Save meal**.
-- **Meal history** stores a copy of each ingredient, price and nutrient profile at the time of logging. Expand a meal to see its ingredients or remove an incorrect entry.
+- **Meal history** lets you expand a saved meal and choose **Edit meal**. Add a forgotten ingredient, change quantities, remove ingredients, or correct the name or date. Choose **Save changes** to update that entry. Library corrections to calories, protein, carbs, fat and fiber apply automatically to past meals, daily goals and assistant reports. Logged weights, prices and micronutrient profiles are retained.
 - **Nutrition assistant** uses your Mac’s existing Qwen3 8B weights and llama.cpp installation. Choose a history period, review the vitamin and mineral table, and ask questions. The first reply can take a few minutes. Follow-up questions share the current conversation until you change the period or quit.
 
 ### Dietary fiber
 
-Enter **Fiber (g per 100 g)** from the package or use the selected reference food’s fiber value. Enter 0 for a known zero and leave an unknown amount blank. Portions scale fiber alongside protein, carbs and fat in the builder, history and daily summaries. A partial total includes only known values. Historical meals retain their saved composition. Reference data come from the [Norwegian Food Composition Table](https://www.matvaretabellen.no/en/); the calculated energy factors follow [Annex XIV of Regulation (EU) 1169/2011](https://www.legislation.gov.uk/eur/2011/1169/annex/XIV/adopted/data.xht).
+Enter **Fiber (g per 100 g)** from the package or use the selected reference food’s fiber value. Enter 0 for a known zero and leave an unknown amount blank. Portions scale fiber alongside protein, carbs and fat in the builder, history and daily summaries. A partial total includes only known values. Correcting fiber in the library updates past meals that used that product. Reference data come from the [Norwegian Food Composition Table](https://www.matvaretabellen.no/en/); the calculated energy factors follow [Annex XIV of Regulation (EU) 1169/2011](https://www.legislation.gov.uk/eur/2011/1169/annex/XIV/adopted/data.xht).
 
 ### Log a product by the piece
 

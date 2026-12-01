@@ -31,14 +31,17 @@ function mergeJournal(base,proposed,current){
   return merged;
 }
 function applyJournal(latest){
-  for(const row of draft){
-    const product=latest.products.find(p=>p.id===row.id);
-    if(row.pieces!==undefined){
-      if(product?.gramsPerPiece)row.grams=row.pieces*product.gramsPerPiece;
+  const library=new Map(latest.products.map(p=>[p.id,p]));
+  for(const editor of [newMeal,editedMeal]){
+    if(!editor)continue;
+    editor.rows=editor.rows.filter(row=>row.snapshot || library.has(row.id));
+    for(const row of editor.rows){
+      if(row.snapshot || row.pieces===undefined)continue;
+      const weight=library.get(row.id).gramsPerPiece;
+      if(weight)row.grams=row.pieces*weight;
       else delete row.pieces;
     }
   }
-  draft=draft.filter(row=>latest.products.some(p=>p.id===row.id));
   state=latest;
 }
 async function refreshJournal(silent=false){

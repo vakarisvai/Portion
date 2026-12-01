@@ -1,6 +1,6 @@
 function goalsView() {
   const today=dateKey(), goals=state.goals;
-  const balance=goals ? dayBalance(state.meals,goals,today) : null;
+  const balance=goals ? dayBalance(journalMeals(state),goals,today) : null;
   const amount=(n,unit)=>fmt(Math.abs(Math.round(n*10)/10))+' '+unit;
   function difference(n,unit) {
     if(Math.abs(n)<0.05)return 'on target';

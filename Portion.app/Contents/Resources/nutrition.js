@@ -10,6 +10,24 @@ const NRV = {
   'Copper (Cu)':['mg',1], 'Iodine (I)':['µg',150]
 };
 const macroKeys = ['kcal','protein','carbs','fat'];
+// A logged ingredient retains its portion, price and other facts from that meal.
+function correctedProduct(logged, current) {
+  if (!current) return logged;
+  const result = {...logged};
+  for (const key of macroKeys) result[key] = current[key];
+  result.fiber = current.fiber ?? null;
+  result.estimate = current.estimate ?? null;
+  return result;
+}
+function journalMeals(journal) {
+  const library = new Map(journal.products.map(p => [p.id, p]));
+  return journal.meals.map(meal => ({
+    ...meal,
+    items: meal.items.map(item => ({
+      ...item, product: correctedProduct(item.product, library.get(item.product.id))
+    }))
+  }));
+}
 function totals(items) {
   const result = {kcal:0, protein:0, carbs:0, fat:0, price:0, fiber:0, missingFiber:0};
   let hasKnownFiber=false;
