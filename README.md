@@ -36,6 +36,8 @@ Choose **Phone sharing → Start sharing** to enable the private HTTPS listener.
 
 ## Receive updates from Git
 
+To keep opening the tracked copy on macOS, quit Portion and remove any old Portion icon from the Dock. In Finder, open the Git clone, then drag its **Portion.app** to the applications side of the Dock.
+
 Clone the shared remote repository, run `./build.command`, and launch **Portion.app** from that clone. Each friend follows the upstream of their checked-out branch. A private repository requires Git credentials that already work from their Mac. For an older clone, pull and rebuild once to get the update button.
 
 Portion checks at launch and hourly while its window is visible. **Check for updates** runs a check immediately. When someone pushes a newer commit to the tracked branch, **Update** builds and verifies the new app, then fast-forwards the clone. **Restart Portion** opens the updated version. Save any unfinished meal before restarting. Your saved library and meals live in Application Support.
@@ -50,9 +52,17 @@ Both devices use the same journal. Idle screens check for changes about every ei
 
 ### Offline logging on iPhone
 
-1. On a Mac with Xcode, open `iPhone/Portion.xcodeproj`. Choose your signing team under **Signing & Capabilities** and a unique bundle identifier if prompted. Select your iPhone (iOS 16 or later) and click **Run**. Once installed, the iPhone app can pair with a Mac or Windows PC. An iPhone user with only a Windows PC can use the live browser journal directly.
-2. On the journal computer, open **Phone sharing → Pair the offline phone app** after starting sharing. Scan that QR code using the iPhone Camera, confirm pairing in Portion, and allow local network access. The first sync downloads the library.
-3. To sync when you arrive home, create a personal automation in **Shortcuts → Automation**. Choose **Wi-Fi**, select your home network, and add **Sync Portion**. On iOS 16, tap the automation notification to run it. On iOS 17 or later, choose **Run Immediately**. iOS may also schedule background retries.
+**For the full journal at home**, start Phone sharing on the computer, scan the first QR code with the iPhone Camera, open the address in Safari and enter the eight-digit code. Keep the computer awake and the phone on the same private Wi-Fi. In Safari, **Share → Add to Home Screen** gives you a shortcut. This browser connection requires the host to be reachable.
+
+**For logging away from home**, install the native companion once, pair it at home and download your product library:
+
+1. Check the build Mac and iPhone against Apple’s [Xcode compatibility table](https://developer.apple.com/support/xcode/). The project targets iOS 16. Direct installation also needs an Xcode release with device support for your phone and support for the build Mac’s macOS version. For example, Xcode 26.6 on macOS 26.2–26.x supports a physical iOS 16 device. Xcode 27.2 lists physical devices starting at iOS 17. You can install from another compatible Mac and then pair with your usual journal computer.
+2. On that Mac, install the full Xcode application and open it once to finish setup. In **Xcode → Settings → Accounts**, add your Apple Account. Open `iPhone/Portion.xcodeproj` from the project folder. Select the blue Portion project, the **Portion** target, then **Signing & Capabilities**. Enable **Automatically manage signing** and choose your team. If Xcode reports that the bundle identifier is unavailable, use a unique identifier for your installation.
+3. Connect the unlocked iPhone with a data-capable USB cable and tap **Trust** if prompted. Select the iPhone in Xcode’s run destination menu. If prompted for Developer Mode, on the phone open **Settings → Privacy & Security → Developer Mode**, enable it, restart and confirm. If the setting is missing, pair the phone with Xcode first. [Apple’s Developer Mode guide](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
+4. Click **Run** (⌘R). Once Portion opens on the phone, disconnect the cable. With a free Personal Team, Apple’s provisioning profile expires after seven days. Re-run the project with the same team and bundle identifier to renew it. [Apple’s membership comparison](https://developer.apple.com/support/compare-memberships/)
+5. On the journal computer, open **Phone sharing → Start sharing**, then expand **Pair the offline phone app**. Scan the QR inside that section with the iPhone Camera, tap the banner to open Portion, choose **Pair**, and allow local network access. The first sync downloads the product list. If the code has expired or was used for browser pairing, stop and restart sharing for a fresh code.
+6. To check the queue, switch the phone off Wi-Fi. Name and date a meal, choose a product, enter its weight in grams, tap **Add ingredient**, then **Save meal**. Check **Waiting to sync**. Reconnect to home Wi-Fi, tap **Sync now**, and check that the count returns to zero. On the computer, open **Meal history** and select the meal’s date.
+7. For an arrival reminder on iOS 16, open **Shortcuts → Automation → Create Personal Automation → Wi-Fi** (use **+** if you already have automations). Select your home network, tap **Next → Add Action**, search for **Sync Portion**, select it, then finish the automation. When you join that Wi-Fi, tap the notification to run it. iOS 17 added **Run Immediately** for Wi-Fi triggers. iOS can also schedule background retries, and **Sync now** works whenever the paired computer is reachable. [Apple’s Shortcuts release notes](https://support.apple.com/en-ie/111098)
 
 ### Offline logging on Android
 
@@ -70,7 +80,7 @@ Run `node --test tests/planner.test.cjs` for the meal planner. Install `windows/
 
 - **Product library** stores your package price in euros, net weight in grams, and label values per 100 g. Enter label calories when available. Leaving calories blank uses 4 kcal/g for protein and carbohydrate and 9 kcal/g for fat, plus 2 kcal/g for known fiber. Use the digestible carbohydrate amount on an EU label. The four starter products have example prices.
 - **Meal builder** lets you drag sliders or enter exact weights. The initial breakfast is an unsaved example. Give a meal a name and date, then choose **Save meal**.
-- **Meal history** lets you expand a saved meal and choose **Edit meal**. Add a forgotten ingredient, change quantities, remove ingredients, or correct the name or date. Choose **Save changes** to update that entry. Library corrections to calories, protein, carbs, fat and fiber apply automatically to past meals, daily goals and assistant reports. Logged weights, prices and micronutrient profiles are retained.
+- **Meal history** groups saved meals by calendar date, newest first. Select a day to see its meals, then expand a meal to see its ingredients or choose **Edit meal**. Add a forgotten ingredient, change quantities, remove ingredients, or correct the name or date. Choose **Save changes** to update that entry. Library corrections to calories, protein, carbs, fat and fiber apply automatically to past meals, daily goals and assistant reports. Logged weights, prices and micronutrient profiles are retained.
 - **Nutrition assistant** uses your Mac’s existing Qwen3 8B weights and llama.cpp installation. Choose a history period, review the vitamin and mineral table, and ask questions. The first reply can take a few minutes. Follow-up questions share the current conversation until you change the period or quit.
 
 ### Dietary fiber

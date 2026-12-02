@@ -19,7 +19,7 @@ fail() { printf '%s\n' "$1" >&2; exit 1; }
 branch=$(git_cmd symbolic-ref -q --short HEAD) || status blocked 'Check out a branch to receive updates.'
 remote=$(git_cmd config --get "branch.$branch.remote") &&
     ref=$(git_cmd config --get "branch.$branch.merge") ||
-    status blocked 'Set an upstream branch for this clone to receive updates.'
+    status blocked "No upstream branch is set for $root. Open Portion.app in the clone that tracks your Git remote."
 case "$ref" in refs/heads/*) ;; *) status blocked 'Set the upstream to a remote branch.' ;; esac
 [ "$remote" != . ] || status blocked 'Configure a remote repository for this branch.'
 remote_url=$(git_cmd remote get-url -- "$remote")
