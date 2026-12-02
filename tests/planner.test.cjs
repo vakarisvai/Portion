@@ -123,3 +123,37 @@ test('salmon and a saved starch replace the short standalone offer and can be lo
   const excluded=ctx.suggestMeals([salmon,{...pasta,role:'other'}],state.goals);
   assert.deepEqual(Object.keys(excluded),['product']);
 });
+
+test('history groups meals by local date and opens only the selected day', () => {
+  const elements=new Map();
+  let buttons=[];
+  const makeDay=(day,panel)=>{
+    const attr={'aria-controls':panel};
+    return {dataset:{day},getAttribute:key=>attr[key],setAttribute:(key,value)=>{attr[key]=value}};
+  };
+  const main={innerHTML:'',querySelectorAll:selector=>selector==='[data-day]'?buttons:[]};
+  const get=id=>{
+    if(!elements.has(id))elements.set(id,{});
+    return elements.get(id);
+  };
+  const meal=(id,date,grams)=>({id,name:id,date,items:[{product:library[0],grams}]});
+  const state={products:library,meals:[meal('Snack','2026-12-01',100),meal('Breakfast','2026-12-02',200),meal('Lunch','2026-12-01',50)]};
+  elements.set('main',main);
+  const ctx=vm.createContext({document:{getElementById:get},window:{portionDesktopRPC:()=>new Promise(()=>{})},initialJournal:state,REFERENCES:[]});
+  const dir=path.join(__dirname,'../Portion.app/Contents/Resources');
+  for(const name of ['nutrition.js','goals.js','app.js'])vm.runInContext(fs.readFileSync(path.join(dir,name),'utf8'),ctx);
+  vm.runInContext('state=initialJournal',ctx);
+  buttons=[makeDay('2026-12-02','dayMeals0'),makeDay('2026-12-01','dayMeals1')];
+  ctx.historyView();
+  assert.match(main.innerHTML,/Wednesday, 2 December 2026[\s\S]*Breakfast[\s\S]*Tuesday, 1 December 2026[\s\S]*2 meals · 147 kcal[\s\S]*Snack[\s\S]*Lunch/);
+  buttons[0].onclick(); buttons[1].onclick();
+  assert.equal(get('dayMeals0').hidden,true);
+  assert.equal(get('dayMeals1').hidden,false);
+  ctx.historyView();
+  assert.match(main.innerHTML,/data-day="2026-12-01"[^>]+aria-expanded="true"/);
+  assert.match(main.innerHTML,/data-edit-meal="Snack"/);
+  assert.match(main.innerHTML,/data-delete="Lunch"/);
+  state.meals=[];
+  ctx.historyView();
+  assert.match(main.innerHTML,/Save your first meal/);
+});

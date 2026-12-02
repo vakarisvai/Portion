@@ -5,3 +5,10 @@
 @media(max-width:680px){body{display:block}aside{height:auto;position:static;padding:13px 15px;gap:8px}.brand{font-size:28px;padding:0}.brand i{height:20px;width:18px}nav{display:flex;overflow:auto;gap:4px}nav button{white-space:nowrap;font-size:13px;padding:9px}.phone #refreshJournal{align-self:flex-start;margin:0}main{padding:18px 12px}.stats{grid-template-columns:repeat(2,1fr);gap:10px}.panel,.summary{padding:14px}.item .row,header{align-items:flex-start;flex-wrap:wrap}.fields{grid-template-columns:1fr}.entry summary .row{width:auto}.table{font-size:12px}dialog{padding:15px}}
 
 aside{overflow-y:auto}
+
+.history-day h2{margin:0}
+.day-toggle{width:100%;display:flex;align-items:center;gap:12px;flex-wrap:wrap;text-align:left;background:transparent;color:inherit;border:0;padding:6px 0;font:inherit}
+.day-toggle::before{content:"▸";font:16px sans-serif}
+.day-toggle[aria-expanded="true"]::before{content:"▾"}
+.day-toggle small{margin-left:auto;font:500 14px/1.5 system-ui,sans-serif}
+.history-day .entry:first-child{margin-top:12px}

@@ -318,12 +318,43 @@ function productForm(p,addToMeal=false){
     }catch(err){status.textContent=err.message}
   };
 }
-function historyView(){
-  const sorted=journalMeals(state).sort((a,b)=>b.date.localeCompare(a.date));
-  main.innerHTML=header('Meal history','<button id="fillToday">Balance</button>')+'<section class="panel">'+(sorted.length?sorted.map(m=>{
+let openHistoryDay=null;
+const historyDateFormat=new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+
+function historyMeal(m){
     const t=totals(m.items);
-    return `<details class="entry"><summary><span class="row"><span><strong>${esc(m.name)}</strong> <small> · ${esc(m.date)}</small></span><b>${fmt(Math.round(t.kcal))} kcal · ${money(t.price)}</b></span></summary><div class="detail"><p>Protein ${fmt(t.protein)} g · Carbs ${fmt(t.carbs)} g · Fat ${fmt(t.fat)} g · Fiber ${fiberText(t)}</p>${m.items.map(i=>`<p>${esc(i.product.name)}${i.product.estimate?' (estimated macros)':''} · ${i.pieces===undefined?'':fmt(i.pieces)+(i.pieces===1?' piece':' pieces')+' ≈ '}${fmt(i.grams)} g · ${money(totals([i]).price)}</p>`).join('')}<div class="actions gap"><button data-edit-meal="${esc(m.id)}">Edit meal</button><button data-delete="${esc(m.id)}">Remove meal</button></div></div></details>`;
-  }).join(''):'<h2>Your saved meals</h2><p class="empty">Save your first meal in the meal builder to see its ingredients, macros and cost here.</p><button id="build">Build a meal</button>')+'</section>';
+    return `<details class="entry"><summary><span class="row"><span><strong>${esc(m.name)}</strong></span><b>${fmt(Math.round(t.kcal))} kcal · ${money(t.price)}</b></span></summary><div class="detail"><p>Protein ${fmt(t.protein)} g · Carbs ${fmt(t.carbs)} g · Fat ${fmt(t.fat)} g · Fiber ${fiberText(t)}</p>${m.items.map(i=>`<p>${esc(i.product.name)}${i.product.estimate?' (estimated macros)':''} · ${i.pieces===undefined?'':fmt(i.pieces)+(i.pieces===1?' piece':' pieces')+' ≈ '}${fmt(i.grams)} g · ${money(totals([i]).price)}</p>`).join('')}<div class="actions gap"><button data-edit-meal="${esc(m.id)}">Edit meal</button><button data-delete="${esc(m.id)}">Remove meal</button></div></div></details>`;
+}
+
+function historyView(){
+  const days=new Map();
+  for(const meal of journalMeals(state)){
+    if(!days.has(meal.date))days.set(meal.date,[]);
+    days.get(meal.date).push(meal);
+  }
+  if(!days.has(openHistoryDay))openHistoryDay=null;
+  const dates=[...days.keys()].sort().reverse();
+  const sections=dates.map((day,index)=>{
+    const meals=days.get(day);
+    const total=totals(meals.flatMap(meal=>meal.items));
+    const localDate=new Date(day+'T12:00:00');
+    const label=Number.isNaN(localDate.getTime())?day:historyDateFormat.format(localDate);
+    const open=day===openHistoryDay;
+    return `<section class="panel history-day"><h2><button class="day-toggle" data-day="${esc(day)}" type="button" aria-expanded="${open}" aria-controls="dayMeals${index}">
+      <span>${esc(label)}</span><small>${meals.length} ${meals.length===1?'meal':'meals'} · ${fmt(Math.round(total.kcal))} kcal · ${money(total.price)}</small>
+      </button></h2><div id="dayMeals${index}" ${open?'':'hidden'}>${meals.map(historyMeal).join('')}</div></section>`;
+  }).join('');
+  main.innerHTML=header('Meal history','<button id="fillToday">Balance</button>')+(sections ||
+    '<section class="panel"><h2>Your saved meals</h2><p class="empty">Save your first meal in the meal builder to see its ingredients, macros and cost here.</p><button id="build">Build a meal</button></section>');
+  const dayButtons=main.querySelectorAll('[data-day]');
+  dayButtons.forEach(button=>button.onclick=()=>{
+    openHistoryDay=openHistoryDay===button.dataset.day?null:button.dataset.day;
+    for(const dayButton of dayButtons){
+      const open=dayButton.dataset.day===openHistoryDay;
+      dayButton.setAttribute('aria-expanded',String(open));
+      $(dayButton.getAttribute('aria-controls')).hidden=!open;
+    }
+  });
   $('fillToday').onclick=openProteinPlanner;
   if($('build'))$('build').onclick=()=>navigate('meal');
   main.querySelectorAll('[data-edit-meal]').forEach(button=>button.onclick=()=>{
