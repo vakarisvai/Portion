@@ -23,3 +23,5 @@ aside{overflow-y:auto}
 .lift-group .remove{min-width:44px;min-height:44px}
 .weight-chart{margin:12px 0 0}.weight-chart svg{display:block;width:100%;max-width:680px;margin:auto}.weight-chart text{font:10px system-ui;fill:var(--muted)}
 @media(max-width:680px){nav{flex-wrap:wrap}#trainingForm input,#startTraining select,#weightForm input,#liftChoice{font-size:16px;min-height:44px}#trainingForm button,.training-tabs button{min-height:44px}}
+
+.default-choice{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 0}.default-choice input{width:20px;height:20px;flex-shrink:0}.default-choice small{display:block;font-weight:400}
