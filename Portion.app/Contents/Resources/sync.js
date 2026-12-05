@@ -9,10 +9,10 @@ function sameEntry(a,b) {
 function mergeJournal(base,proposed,current){
   const merged={...current};
   const conflict=()=>{throw Error('This entry changed on your other device. Close the editor, refresh the journal, and review the latest entry.')};
-  for(const key of ['meals','products']){
-    const before=new Map(base[key].map(x=>[x.id,x]));
-    const edited=new Map(proposed[key].map(x=>[x.id,x]));
-    const live=new Map(current[key].map(x=>[x.id,x]));
+  for(const key of ['meals','products','weights','templates','workouts']){
+    const before=new Map((base[key] || []).map(x=>[x.id,x]));
+    const edited=new Map((proposed[key] || []).map(x=>[x.id,x]));
+    const live=new Map((current[key] || []).map(x=>[x.id,x]));
     const added=[];
     for(const id of new Set([...before.keys(),...edited.keys()])){
       const old=before.get(id), next=edited.get(id), other=live.get(id);

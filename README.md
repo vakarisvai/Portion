@@ -83,6 +83,14 @@ Run `node --test tests/planner.test.cjs` for the meal planner. Install `windows/
 - **Meal history** groups saved meals by calendar date, newest first. Select a day to see its meals, then expand a meal to see its ingredients or choose **Edit meal**. Add a forgotten ingredient, change quantities, remove ingredients, or correct the name or date. Choose **Save changes** to update that entry. Library corrections to calories, protein, carbs, fat and fiber apply automatically to past meals, daily goals and assistant reports. Logged weights, prices and micronutrient profiles are retained.
 - **Nutrition assistant** uses your Mac’s existing Qwen3 8B weights and llama.cpp installation. Choose a history period, review the vitamin and mineral table, and ask questions. The first reply can take a few minutes. Follow-up questions share the current conversation until you change the period or quit.
 
+### Weight and Workouts
+
+Open **Weight → Log weight** to record kilograms for a date. Saving the same date updates that day's measurement. The chart plots measurements by calendar date.
+
+On your paired iPhone Home Screen app or on the computer, open **Workouts → Templates → New template**. Name the routine, add exercises and add one row per set with its target reps. In **Workouts → New workout**, select the routine or **Custom workout**. Enter each set’s kilograms and reps (use 0 kg for bodyweight), then choose **Finish workout**. The next session from that template starts with the last completed session’s individual set values. History keeps the original sets even if you edit the template later. **Exercise progress** plots the heaviest set for the selected exercise on each date.
+
+An unfinished workout is kept on the device as you type. Reopen **Workouts → Resume workout** to continue. The iPhone Home Screen browser needs a connection to your sharing computer to open the journal and save a finished session.
+
 ### Dietary fiber
 
 Enter **Fiber (g per 100 g)** from the package or use the selected reference food’s fiber value. Enter 0 for a known zero and leave an unknown amount blank. Portions scale fiber alongside protein, carbs and fat in the builder, history and daily summaries. A partial total includes only known values. Correcting fiber in the library updates past meals that used that product. Reference data come from the [Norwegian Food Composition Table](https://www.matvaretabellen.no/en/); the calculated energy factors follow [Annex XIV of Regulation (EU) 1169/2011](https://www.legislation.gov.uk/eur/2011/1169/annex/XIV/adopted/data.xht).

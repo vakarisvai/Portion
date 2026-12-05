@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).parent
 ASSETS = {"app.js", "foods.js", "nutrition.js", "estimate.js", "planner.js", "goals.js",
-          "style.css", "phone-client.js", "sync.js"}
+          "style.css", "phone-client.js", "sync.js", "fitness.js"}
 OPERATIONS = {"load", "save", "catalog", "ai", "revision"}
 PORT = 8742
 BROWSER_LIFETIME = 365 * 24 * 60 * 60
