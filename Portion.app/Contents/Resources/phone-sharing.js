@@ -18,7 +18,7 @@
         catch(e){status.textContent=e.message||String(e);start.disabled=false}
       };
     }
-    $('forgetPhone').onclick=async()=>{try{await rpc('forgetPhone');dialog.close();notify('Offline phone pairings removed.')}catch(e){notify(e.message)}};
+    $('forgetPhone').onclick=async()=>{try{await rpc('forgetPhone');dialog.close();notify('Browser and offline phone pairings removed.')}catch(e){notify(e.message)}};
   }
   button.onclick=async()=>{try{await show(await rpc('phoneStatus'))}catch(e){notify(e.message)}};
 })();

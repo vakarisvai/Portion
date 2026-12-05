@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import sys
 import threading
@@ -88,6 +89,9 @@ class Host:
             if op == "forgetPhone":
                 for name in ("iphone","android"):
                     (self.devices/(name+".sha256")).unlink(missing_ok=True)
+                browsers = self.devices / "browsers"
+                if browsers.exists():
+                    shutil.rmtree(browsers)
                 return True
             if op == "phoneStop":
                 (self.directory/"sharing-enabled").unlink(missing_ok=True)
@@ -222,7 +226,7 @@ def main():
         desktop.token = secrets.token_urlsafe(32)
         desktop.launch_key = secrets.token_urlsafe(32)
         url = "http://"+desktop.authority+"/open/"+desktop.launch_key
-        if (directory/"sharing-enabled").exists() and any(host.devices.glob("*.sha256")):
+        if (directory/"sharing-enabled").exists() and (any(host.devices.glob("*.sha256")) or (host.devices / "browsers").is_dir()):
             reply = host.request({"op":"phoneStart"})
             if "error" in reply:
                 print("Phone sharing:",reply["error"])

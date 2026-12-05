@@ -4,7 +4,6 @@ import http.client
 import io
 import json
 from pathlib import Path
-import secrets
 import socket
 import ssl
 import sys
@@ -56,7 +55,7 @@ class PlatformTests(unittest.TestCase):
         self.desktop = SimpleNamespace(host=self.host,authority="127.0.0.1:8741",token="desktop",launch_key="launch")
         self.host.devices.mkdir()
         self.lan = SimpleNamespace(authority="192.168.1.15:8742",guard=threading.Lock(),
-            token=secrets.token_urlsafe(),device_file=self.host.devices/"iphone.sha256",journal_id="test",
+            device_file=self.host.devices/"iphone.sha256",journal_id="test",
             attempts=0,code="12345678",deadline=time.monotonic()+300,bridge=self.host)
         response,_=exchange(host.DesktopPage,self.desktop,"/open/launch")
         self.assertEqual(response.status,303)
@@ -86,6 +85,32 @@ class PlatformTests(unittest.TestCase):
         _,data=exchange(phone.Handler,self.lan,"/rpc",dict(op="save",state=before,baseRevision=before["revision"]),cookie=cookie)
         self.assertEqual(json.loads(data)["value"]["conflict"]["revision"],result["revision"])
         self.assertEqual(exchange(phone.Handler,self.lan,"/rpc",{"op":"forgetPhone"},cookie=cookie)[0].status,403)
+
+    def test_browser_pairing_survives_restart_until_expired_or_forgotten(self):
+        cookies = []
+        for code in ("12345678", "87654321"):
+            self.lan.code = code
+            reply, _ = exchange(phone.Handler, self.lan, "/pair", {"code":code})
+            header = reply.getheader("Set-Cookie")
+            self.assertIn(f"Max-Age={phone.BROWSER_LIFETIME}", header)
+            for flag in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/"):
+                self.assertIn(flag, header)
+            cookies.append(header.split(";")[0])
+            self.assertEqual(exchange(phone.Handler, self.lan, "/pair", {"code":code})[0].status, 403)
+
+        restarted = SimpleNamespace(authority=self.lan.authority, device_file=self.lan.device_file,
+                                    bridge=host.Host(self.directory))
+        def load(cookie):
+            return exchange(phone.Handler, restarted, "/rpc", {"op":"load"}, cookie=cookie)[0].status
+
+        self.assertNotEqual(*cookies)
+        for cookie in cookies:
+            self.assertEqual(load(cookie), 200)
+        with patch.object(phone.time, "time", return_value=time.time()+phone.BROWSER_LIFETIME+1):
+            self.assertEqual(load(cookies[0]), 401)
+        self.desktop_op("forgetPhone")
+        for cookie in cookies:
+            self.assertEqual(load(cookie), 401)
 
     def test_both_phones_restart_retry_and_revocation(self):
         credentials={}
