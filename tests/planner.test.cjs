@@ -176,7 +176,7 @@ test('repeating a template copies the most recent matching session set by set an
   const older={...first,date:'2026-11-01',exercises:[]};
   const unrelated={...first,templateId:'pull',date:'2026-12-06',exercises:[]};
   const next=ctx.workoutFrom(routine,[older,unrelated,first]);
-  assert.deepEqual(next.exercises[0].sets,first.exercises[0].sets);
+  assert.deepEqual(structuredClone(next.exercises[0].sets),first.exercises[0].sets);
   next.exercises[0].sets[1].reps=9;
   assert.equal(first.exercises[0].sets[1].reps,7);
   const expanded=structuredClone(routine);
@@ -233,6 +233,9 @@ test('the workout editor keeps a draft across reload and finishes through the jo
   assert.equal(draft.exercises[0].sets[0].kg,'22.5');
   reloaded.trainingEditor(draft,false);
   await get('trainingForm').onsubmit({preventDefault(){}});
+  assert.equal(journal.workouts,undefined);
+  await get('reviewWorkout').onsubmit({preventDefault(){}});
+  assert.equal(journal.workouts[0].exercises[0].useAsDefault,false);
   assert.equal(journal.workouts[0].exercises[0].sets[0].kg,22.5);
   assert.equal(journal.workouts[0].exercises[0].sets[0].reps,9);
   assert.equal(storage.size,0);
@@ -257,4 +260,57 @@ test('logging weight updates a selected date without duplicating its measurement
   get('weighKg').valueAsNumber=69.8;
   await get('weightForm').onsubmit({preventDefault(){}});
   assert.equal(stored.weights.length,2);
+});
+
+test('posterior rotation shares selected exercise sets across templates and skips unchecked sessions',()=>{
+  const ctx=trainingContext();
+  const routine=(id,name)=>({id,name,version:id,exercises:[{id:id+'-rdl',name:id==='p1'?'RDL':' rdl ',sets:[{reps:8},{reps:8}]}]});
+  const p1=routine('p1','Posterior 1'), p2=routine('p2','Posterior 2');
+  const first=ctx.workoutFrom(p1,[]);
+  first.date='2026-12-01';
+  first.exercises[0].sets=[{kg:80,reps:8},{kg:75,reps:9}];
+  const frontier={date:'2026-12-02',exercises:[{name:'Press',sets:[{kg:20,reps:10}],useAsDefault:true}]};
+  const second=ctx.workoutFrom(p2,[frontier,first]);
+  assert.deepEqual(structuredClone(second.exercises[0].sets),first.exercises[0].sets);
+  second.date='2026-12-03';
+  second.exercises[0].sets=[{kg:85,reps:7},{kg:80,reps:8}];
+  second.exercises[0].useAsDefault=true;
+  const custom={date:'2026-12-04',templateId:null,exercises:[
+    {name:'RDL',sets:[{kg:40,reps:15}],useAsDefault:false},
+    {name:'Press',sets:[{kg:22,reps:10}],useAsDefault:true}]};
+  const sessions=[second,custom,frontier,first];
+  assert.deepEqual(structuredClone(ctx.workoutFrom(p1,sessions).exercises[0].sets),second.exercises[0].sets);
+  assert.equal(ctx.exerciseDefaults(sessions).get('press').sets[0].kg,22);
+  assert.equal(ctx.exerciseProgress(sessions,'RDL').at(-1).kg,40);
+  custom.exercises[0].useAsDefault=true;
+  const next=ctx.workoutFrom(p2,sessions);
+  assert.deepEqual(structuredClone(next.exercises[0].sets),[{kg:40,reps:15},{kg:'',reps:8}]);
+});
+
+test('finish review saves a mixed selection atomically and leaves history and draft intact on failure',async()=>{
+  const elements={}, get=id=>elements[id]??={querySelector:()=>({})};
+  let markup,fail=true;
+  const journal={workouts:[]};
+  const ctx=trainingContext({state:journal,$:get,modal:(title,html)=>{markup=html},dialog:{close(){}},notify:()=>{}});
+  ctx.workoutsView=()=>{};
+  ctx.commit=async next=>{
+    if(fail) throw Error('Disconnected');
+    Object.assign(journal,next);
+  };
+  const draft={id:'w',date:'2026-12-05',templateId:'posterior',exercises:['RDL','Curl'].map(name=>({name,sets:[{kg:25,reps:10}]}))};
+  ctx.rememberWorkout(draft);
+  ctx.reviewWorkout(draft,structuredClone(draft));
+  assert.equal((markup.match(/ checked>/g)||[]).length,2);
+  get('reviewWorkout').onchange({target:{dataset:{choice:'1'},checked:false}});
+  const submit=()=>get('reviewWorkout').onsubmit({preventDefault(){}});
+  await submit();
+  assert.equal(get('reviewStatus').textContent,'Disconnected');
+  assert.equal(ctx.currentDraft(),draft);
+  assert.equal(journal.workouts.length,0);
+  fail=false;
+  await submit();
+  const saved=journal.workouts[0];
+  assert.equal(saved.exercises.length,2);
+  assert.equal(saved.exercises[0].useAsDefault,true);
+  assert.equal(saved.exercises[1].useAsDefault,false);
 });

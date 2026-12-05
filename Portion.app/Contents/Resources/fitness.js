@@ -8,19 +8,35 @@ function blankExercise() {
   return {id:uid(), name:'', sets:[{kg:'', reps:''}]};
 }
 
+function liftName(name) {
+  return name.trim().replace(/\s+/g,' ').toLowerCase();
+}
+
+function exerciseDefaults(sessions) {
+  const defaults = new Map();
+  for (const session of newestSessions(sessions)) {
+    for (const exercise of [...session.exercises].reverse()) {
+      // Before per-exercise choices existed, only template sessions supplied defaults.
+      const selected = exercise.useAsDefault ?? Boolean(session.templateId);
+      const key = liftName(exercise.name);
+      if (selected && !defaults.has(key)) defaults.set(key,exercise);
+    }
+  }
+  return defaults;
+}
+
 function workoutFrom(template, sessions) {
   const draft = {id:uid(), date:dateKey(), startedAt:Date.now(), name:template?.name || 'Custom workout',
     templateId:template?.id || null, templateVersion:template?.version || null, exercises:[blankExercise()]};
   if (!template) return draft;
-  const previous = newestSessions(sessions).find(session => session.templateId === template.id);
-  if (previous && previous.templateVersion === template.version) {
-    draft.exercises = structuredClone(previous.exercises);
-  } else {
-    draft.exercises = template.exercises.map(exercise => {
-      const earlier = previous?.exercises.find(e => e.id === exercise.id && e.name === exercise.name);
-      return {...exercise, sets:exercise.sets.map((set,i) => ({kg:earlier?.sets[i]?.kg ?? '', reps:earlier?.sets[i]?.reps ?? set.reps}))};
-    });
-  }
+  const defaults = exerciseDefaults(sessions);
+  draft.exercises = template.exercises.map(exercise => {
+    const previous = defaults.get(liftName(exercise.name));
+    const sets = exercise.sets.map((target,i) => ({
+      kg:previous?.sets[i]?.kg ?? '', reps:previous?.sets[i]?.reps ?? target.reps
+    }));
+    return {...exercise,sets};
+  });
   return draft;
 }
 
@@ -28,7 +44,7 @@ function exerciseProgress(workouts, name) {
   const days = new Map();
   for (const workout of workouts) {
     for (const exercise of workout.exercises) {
-      if (exercise.name.toLowerCase() !== name.toLowerCase()) continue;
+      if (liftName(exercise.name) !== liftName(name)) continue;
       for (const set of exercise.sets) days.set(workout.date, Math.max(days.get(workout.date) ?? 0, set.kg));
     }
   }
@@ -139,7 +155,7 @@ function workoutsView() {
     trainingEditor(structuredClone(template),true,template);
   });
   if (!editingTemplates && workouts.length) {
-    const names=[...new Map(workouts.flatMap(w=>w.exercises.map(e=>[e.name.toLowerCase(),e.name]))).values()].sort((a,b)=>a.localeCompare(b));
+    const names=[...new Map(workouts.flatMap(w=>w.exercises.map(e=>[liftName(e.name),e.name]))).values()].sort((a,b)=>a.localeCompare(b));
     if (!names.includes(selectedLift)) selectedLift=names[0];
     main.insertAdjacentHTML('beforeend',`<section class="panel"><h2>Exercise progress</h2><label class="gap">Exercise<select id="liftChoice">${names.map(name=>`<option ${name===selectedLift?'selected':''}>${esc(name)}</option>`).join('')}</select></label><div id="liftChart"></div></section>`);
     const draw=()=>{$('liftChart').innerHTML=weightChart(exerciseProgress(workouts,selectedLift),'Heaviest set each day (kg)')};
@@ -160,25 +176,32 @@ function chooseWorkout() {
     $('trainingNew').textContent='Resume workout';
   };
 }
-function exerciseFields(exercise, index, template) {
-  const remove = (action, label, disabled=false) =>
-    `<button type="button" class="remove" data-do="${action}" aria-label="${esc(label)}" ${disabled?'disabled':''}>×</button>`;
-  return `<fieldset class="lift-group" data-exercise="${index}"><legend>Exercise ${index+1}</legend>
-    <div class="exercise-name"><label>Name<input required data-field="exerciseName" value="${esc(exercise.name)}"></label>
-    ${remove('removeExercise','Remove exercise '+(index+1))}</div>
-    ${exercise.sets.map((set,i)=>`<div class="set-inputs" data-set="${i}"><strong>Set ${i+1}</strong>
+function removeLiftButton(action,label,disabled=false) {
+  return `<button type="button" class="remove" data-do="${action}" aria-label="${esc(label)}" ${disabled?'disabled':''}>×</button>`;
+}
+
+function setFields(set,i,template,onlySet) {
+  return `<div class="set-inputs" data-set="${i}"><strong>Set ${i+1}</strong>
       ${template?'':`<label>kg<input type="number" step="any" min="0" inputmode="decimal" required data-field="kg" value="${esc(set.kg)}"></label>`}
       <label>Reps<input type="number" step="1" min="1" inputmode="numeric" required data-field="reps" value="${esc(set.reps)}"></label>
-      ${remove('removeSet','Remove set '+(i+1),exercise.sets.length===1)}</div>`).join('')}
+      ${removeLiftButton('removeSet','Remove set '+(i+1),onlySet)}</div>`;
+}
+
+function exerciseFields(exercise, index, template) {
+  return `<fieldset class="lift-group" data-exercise="${index}"><legend>Exercise ${index+1}</legend>
+    <div class="exercise-name"><label>Name<input required list="liftNames" data-field="exerciseName" value="${esc(exercise.name)}"></label>
+    ${removeLiftButton('removeExercise','Remove exercise '+(index+1))}</div>
+    <div data-sets>${exercise.sets.map((set,i)=>setFields(set,i,template,exercise.sets.length===1)).join('')}</div>
     <button type="button" data-do="addSet">Add set</button></fieldset>`;
 }
 
 function trainingEditor(draft, template, original) {
   const title=template?(original?'Edit template':'New template'):'Log workout';
+  const defaults=exerciseDefaults(state.workouts || []);
   modal(title,`<form id="trainingForm"><div class="fields">
     <label>${template?'Template':'Workout'} name<input required id="trainingName" value="${esc(draft.name)}"></label>
     ${template?'':`<label>Date<input type="date" required id="trainingDate" value="${esc(draft.date)}"></label>`}</div>
-    <div id="exerciseList"></div><button type="button" data-do="addExercise">Add exercise</button>
+    <datalist id="liftNames">${[...defaults.values()].map(e=>`<option value="${esc(e.name)}"></option>`).join('')}</datalist><div id="exerciseList"></div><button type="button" data-do="addExercise">Add exercise</button>
     <div class="actions gap"><button class="primary" type="submit">${template?'Save template':'Finish workout'}</button>
     ${template?'':'<button type="button" data-do="discard">Discard workout</button>'}</div>
     <p class="note" role="status" id="trainingStatus"></p></form>`);
@@ -196,6 +219,26 @@ function trainingEditor(draft, template, original) {
       else exercise.sets[input.closest('[data-set]').dataset.set][input.dataset.field]=input.value;
     }
     keep();
+  };
+  form.onchange=event=>{
+    if (template || event.target.dataset.field!=='exerciseName') return;
+    const field=event.target.closest('[data-exercise]');
+    const exercise=draft.exercises[field.dataset.exercise];
+    const previous=defaults.get(liftName(exercise.name));
+    if (!previous || exercise.sets.some(set=>set.kg!=='' || set.reps!=='')) return;
+    exercise.sets=structuredClone(previous.sets);
+    keep();
+    const rows=field.querySelector('[data-sets]');
+    for (const [i,set] of exercise.sets.entries()) {
+      const row=rows.children[i];
+      if (!row) rows.insertAdjacentHTML('beforeend',setFields(set,i,false,false));
+      else {
+        row.querySelector('[data-field="kg"]').value=set.kg;
+        row.querySelector('[data-field="reps"]').value=set.reps;
+        row.querySelector('[data-do="removeSet"]').disabled=exercise.sets.length===1;
+      }
+    }
+    while (rows.children.length>exercise.sets.length) rows.lastElementChild.remove();
   };
   form.onclick=event=>{
     const button=event.target.closest('button[data-do]');
@@ -224,14 +267,44 @@ function trainingEditor(draft, template, original) {
     const exercises=draft.exercises.map(e=>({id:e.id,name:e.name.trim(),sets:e.sets.map(s=>
       template?{reps:Number(s.reps)}:{kg:Number(s.kg),reps:Number(s.reps)})}));
     const entry={...draft,name:draft.name.trim(),exercises};
-    if (template) entry.version=uid();
+    if (!template) return reviewWorkout(draft,entry);
+    entry.version=uid();
     const submit=form.querySelector('button[type="submit"]');
     submit.disabled=true;
     try {
-      await saveFitnessEntry(template?'templates':'workouts',entry,original);
-      if (!template) rememberWorkout(null);
-      dialog.close();workoutsView();notify(template?'Template saved.':'Workout saved.');
+      await saveFitnessEntry('templates',entry,original);
+      dialog.close();workoutsView();notify('Template saved.');
     } catch(error) { status.textContent=error.message; }
+    finally { submit.disabled=false; }
+  };
+}
+
+function reviewWorkout(draft, entry) {
+  modal('Finish workout',`<form id="reviewWorkout"><fieldset class="lift-group">
+    <legend>Update exercise defaults</legend><p class="note">Select the exercises whose weights and reps you want to use next time. Every set goes into your history.</p>
+    ${entry.exercises.map((exercise,i)=>`<label class="default-choice">
+      <input type="checkbox" data-choice="${i}" ${(draft.exercises[i].useAsDefault ?? Boolean(draft.templateId)) ? 'checked':''}>
+      <span><strong>${esc(exercise.name)}</strong><small>${exercise.sets.map(s=>`${fmt(s.kg)} kg × ${fmt(s.reps)}`).join(' · ')}</small></span></label>`).join('')}
+    </fieldset><div class="actions"><button type="submit" class="primary">Save workout</button>
+    <button id="backToWorkout" type="button">Back to sets</button></div><p class="note" role="status" id="reviewStatus"></p></form>`);
+  const form=$('reviewWorkout');
+  form.onchange=event=>{
+    const choice=event.target;
+    draft.exercises[Number(choice.dataset.choice)].useAsDefault=choice.checked;
+    rememberWorkout(draft);
+  };
+  $('backToWorkout').onclick=()=>trainingEditor(draft,false);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const exercises=entry.exercises.map((exercise,i)=>({
+      ...exercise,useAsDefault:draft.exercises[i].useAsDefault ?? Boolean(draft.templateId)
+    }));
+    const submit=form.querySelector('button[type="submit"]');
+    submit.disabled=true;
+    try {
+      await saveFitnessEntry('workouts',{...entry,exercises});
+      rememberWorkout(null);dialog.close();workoutsView();notify('Workout saved.');
+    } catch(error) { $('reviewStatus').textContent=error.message; }
     finally { submit.disabled=false; }
   };
 }
