@@ -73,12 +73,14 @@ class PlatformTests(unittest.TestCase):
         response,html=exchange(host.DesktopPage,self.desktop,"/",cookie=self.cookie)
         self.assertIn(b'desktop.js',html)
         self.assertIn(b'phone-sharing.js',html)
-        for script in ("app.js","desktop.js","phone-sharing.js"):
+        for script in ("app.js","fitness.js","desktop.js","phone-sharing.js"):
             self.assertEqual(exchange(host.DesktopPage,self.desktop,"/"+script,cookie=self.cookie)[0].status,200)
         response,_=exchange(phone.Handler,self.lan,"/pair",{"code":"12345678"})
         cookie=response.getheader("Set-Cookie").split(";")[0]
         response,html=exchange(phone.Handler,self.lan,"/",cookie=cookie)
         self.assertIn(b'phone-client.js',html)
+        self.assertIn(b'fitness.js',html)
+        self.assertEqual(exchange(phone.Handler,self.lan,'/fitness.js',cookie=cookie)[0].status,200)
         self.assertNotIn(b'phone-sharing.js',html)
         before=self.desktop_op("load")
         result=self.desktop_op("save",state=dict(before,goals={"kcal":2300,"protein":120}),baseRevision=before["revision"])

@@ -71,7 +71,7 @@ function navigate(next){
   page=next;
   const tab=next==='editMeal'?'history':next;
   document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.page===tab);if(b.dataset.page===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
-  ({meal:mealView,editMeal:mealView,library:libraryView,history:historyView,goals:goalsView,insights:insightView})[page]();
+  ({meal:mealView,editMeal:mealView,library:libraryView,history:historyView,goals:goalsView,insights:insightView,weight:weightView,workouts:workoutsView})[page]();
   window.scrollTo(0,0);
 }
 function addIngredient(product) {

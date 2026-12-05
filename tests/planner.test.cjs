@@ -157,3 +157,104 @@ test('history groups meals by local date and opens only the selected day', () =>
   ctx.historyView();
   assert.match(main.innerHTML,/Save your first meal/);
 });
+
+function trainingContext(extra={}) {
+  let seq=0;
+  const context=vm.createContext({uid:()=>String(++seq),dateKey:()=>'2026-12-05',structuredClone,
+    esc:String,fmt:String,...extra});
+  for(const name of ['fitness','sync']) vm.runInContext(fs.readFileSync(
+    path.join(__dirname,'../Portion.app/Contents/Resources',name+'.js'),'utf8'),context);
+  return context;
+}
+
+test('repeating a template copies the most recent matching session set by set and preserves history',()=>{
+  const ctx=trainingContext();
+  const routine={id:'push',version:'v1',name:'Push 1',exercises:[{id:'bench',name:'Bench',sets:[{reps:8},{reps:8}]}]};
+  const first=ctx.workoutFrom(routine,[]);
+  assert.equal(first.exercises[0].sets[0].kg,'');
+  first.exercises[0].sets=[{kg:45,reps:9},{kg:42.5,reps:7}];
+  const older={...first,date:'2026-11-01',exercises:[]};
+  const unrelated={...first,templateId:'pull',date:'2026-12-06',exercises:[]};
+  const next=ctx.workoutFrom(routine,[older,unrelated,first]);
+  assert.deepEqual(next.exercises[0].sets,first.exercises[0].sets);
+  next.exercises[0].sets[1].reps=9;
+  assert.equal(first.exercises[0].sets[1].reps,7);
+  const expanded=structuredClone(routine);
+  expanded.version='v2';
+  expanded.exercises[0].sets.push({reps:6});
+  const edited=ctx.workoutFrom(expanded,[first]);
+  assert.equal(edited.exercises[0].sets[1].kg,42.5);
+  assert.equal(edited.exercises[0].sets[2].reps,6);
+  assert.equal(edited.exercises[0].sets[2].kg,'');
+  assert.equal(ctx.workoutFrom(null,[first]).templateId,null);
+});
+
+test('weight charts use dated points, and lifts use the heaviest set each day',()=>{
+  const ctx=trainingContext();
+  const workout=(date,name,kg)=>({date,exercises:[{name,sets:[{kg,reps:4}]}]});
+  const points=ctx.exerciseProgress([workout('2026-12-05','Bench',25),workout('2026-12-01','BENCH',20),
+    workout('2026-12-05','Bench',30),workout('2026-12-02','Squat',80)],'Bench');
+  assert.deepEqual(JSON.parse(JSON.stringify(points)),[{date:'2026-12-01',kg:20},{date:'2026-12-05',kg:30}]);
+  assert.doesNotMatch(ctx.weightChart([points[0]],'Body weight'),/NaN|Infinity/);
+});
+
+test('legacy journals merge independent fitness edits and flag conflicting weigh-ins',()=>{
+  const ctx=trainingContext(), base={products:[],meals:[]};
+  const weight={id:'2026-12-05',date:'2026-12-05',kg:72};
+  const other={...base,workouts:[{id:'pull'}]};
+  const merged=ctx.mergeJournal(base,{...base,weights:[weight]},other);
+  assert.equal(merged.weights[0],weight);
+  assert.equal(merged.workouts[0].id,'pull');
+  assert.throws(()=>ctx.mergeJournal(base,{...base,weights:[weight]},{...base,weights:[{...weight,kg:74}]}),/changed/);
+});
+
+test('the workout editor keeps a draft across reload and finishes through the journal save',async()=>{
+  const elements=new Map(),storage=new Map(), journal={products:[],meals:[]};
+  const get=id=>{
+    if(!elements.has(id))elements.set(id,{querySelector:()=>({})});
+    return elements.get(id);
+  };
+  const make=()=>{
+    const ctx=trainingContext({$:get,state:journal,modal:()=>{},dialog:{close(){}},notify:()=>{},
+      localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)}});
+    ctx.commit=async next=>Object.assign(journal,next);
+    ctx.workoutsView=()=>{};
+    return ctx;
+  };
+  const ctx=make();
+  let draft=ctx.workoutFrom(null,[]);
+  ctx.trainingEditor(draft,false);
+  const field=(key,value)=>({value,dataset:{field:key},closest:()=>({dataset:{exercise:'0',set:'0'}})});
+  for(const [key,value] of [['exerciseName','Press'],['kg','22.5'],['reps','9']]) {
+    get('trainingForm').oninput({target:field(key,value)});
+  }
+  const reloaded=make();
+  draft=reloaded.currentDraft();
+  assert.equal(draft.exercises[0].sets[0].kg,'22.5');
+  reloaded.trainingEditor(draft,false);
+  await get('trainingForm').onsubmit({preventDefault(){}});
+  assert.equal(journal.workouts[0].exercises[0].sets[0].kg,22.5);
+  assert.equal(journal.workouts[0].exercises[0].sets[0].reps,9);
+  assert.equal(storage.size,0);
+});
+
+test('logging weight updates a selected date without duplicating its measurement', async()=>{
+  const results={}, stored={products:[],meals:[],weights:[{id:'2026-12-01',date:'2026-12-01',kg:70}]};
+  const get=id=>results[id]??={};
+  const ctx=trainingContext({$:get,state:stored,modal:()=>{},notify:()=>{},dialog:{close(){}}});
+  ctx.commit=async next=>Object.assign(stored,next);
+  ctx.weightView=()=>{};
+  ctx.weightForm();
+  get('weighDate').value='2026-12-01';
+  get('weighDate').onchange();
+  assert.equal(get('weighKg').value,70);
+  get('weighKg').valueAsNumber=70.5;
+  await get('weightForm').onsubmit({preventDefault(){}});
+  assert.equal(stored.weights.length,1);
+  assert.equal(stored.weights[0].kg,70.5);
+  get('weighDate').value='2026-12-05';
+  get('weighDate').onchange();
+  get('weighKg').valueAsNumber=69.8;
+  await get('weightForm').onsubmit({preventDefault(){}});
+  assert.equal(stored.weights.length,2);
+});
