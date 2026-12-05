@@ -22,6 +22,7 @@ ASSETS = {"app.js", "foods.js", "nutrition.js", "estimate.js", "planner.js", "go
           "style.css", "phone-client.js", "sync.js"}
 OPERATIONS = {"load", "save", "catalog", "ai", "revision"}
 PORT = 8742
+BROWSER_LIFETIME = 365 * 24 * 60 * 60
 
 
 def lan_address():
@@ -86,7 +87,7 @@ class Bridge:
                 waiter = self.pending.get(reply.get("id"))
                 if waiter:
                     waiter.put_nowait(reply)
-        os._exit(0)  # Closing the Mac app closes its pipe and all phone sessions.
+        os._exit(0)  # Closing the Mac app closes its pipe and stops the listener.
 
 
 class PhoneServer(ThreadingHTTPServer):
@@ -125,13 +126,32 @@ class Handler(BaseHTTPRequestHandler):
     def answer(self, code, payload):
         self.send(code, json.dumps(payload, allow_nan=False).encode())
 
+    def browser_record(self, token):
+        digest = hashlib.sha256(token.encode("ascii")).hexdigest()
+        return self.server.device_file.parent / "browsers" / digest
+
+    def pair_browser(self):
+        token = secrets.token_urlsafe(32)
+        record = self.browser_record(token)
+        try:
+            record.parent.mkdir(mode=0o700, exist_ok=True)
+            record.touch(mode=0o600, exist_ok=False)
+        except OSError:
+            return self.answer(503, {"error":"Could not save this browser pairing on the computer. Try again."})
+        self.server.code = None
+        cookie = (f"__Host-portion={token}; Max-Age={BROWSER_LIFETIME}; "
+                  "Secure; HttpOnly; SameSite=Lax; Path=/")
+        self.send(200, b'{}', cookie=cookie)
+
     def authenticated(self):
         cookies = SimpleCookie()
         try:
             cookies.load(self.headers.get("Cookie", ""))
             supplied = cookies["__Host-portion"].value
-            return hmac.compare_digest(supplied, self.server.token)
-        except (CookieError, KeyError, ValueError, TypeError):
+            if not re.fullmatch(r"[A-Za-z0-9_-]{43}", supplied):
+                return False
+            return self.browser_record(supplied).stat().st_mtime + BROWSER_LIFETIME > time.time()
+        except (CookieError, KeyError, ValueError, TypeError, OSError):
             return False
 
     def do_GET(self):
@@ -188,6 +208,8 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get("code") != self.server.code:
                     self.server.attempts += 1
                     return self.answer(403, {"error":"Check the pairing code shown on the computer."})
+                if self.path == "/pair":
+                    return self.pair_browser()
                 self.server.code = None
                 if self.path in {"/iphone/pair", "/android/pair"}:
                     token = secrets.token_urlsafe(32)
@@ -196,7 +218,6 @@ class Handler(BaseHTTPRequestHandler):
                         f.write(digest)
                     os.replace(f.name, device_file)
                     return self.answer(200, {"token":token, "journalID":self.server.journal_id})
-                return self.send(200, b'{}', cookie="__Host-portion="+self.server.token+"; Secure; HttpOnly; SameSite=Strict; Path=/")
         if self.path in {"/iphone/sync", "/android/sync"}:
             data = {"op":"phoneMeals", "meals":data.get("meals")}
         elif not isinstance(data.get("op"), str) or data["op"] not in OPERATIONS:
@@ -229,7 +250,6 @@ def start_server(host, directory, identity, bridge):
     server.deadline = time.monotonic() + 300
     server.attempts = 0
     server.guard = threading.Lock()
-    server.token = secrets.token_urlsafe(32)
     server.bridge = bridge
     return server
 

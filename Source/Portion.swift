@@ -286,7 +286,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         NSApp.activate(ignoringOtherApps: true)
         let page = Bundle.main.url(forResource: "index", withExtension: "html")!
         view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
-        if UserDefaults.standard.bool(forKey:"resumePhoneSharing") && ["iphone", "android"].contains(where:{ fm.fileExists(atPath:support.appendingPathComponent("Phone Identity/\($0).sha256").path) }) {
+        if UserDefaults.standard.bool(forKey:"resumePhoneSharing") && ["iphone.sha256", "android.sha256", "browsers"].contains(where:{ fm.fileExists(atPath:support.appendingPathComponent("Phone Identity/\($0)").path) }) {
             handle(["op":"phoneStart"]) { _,_ in }
         }
     }
@@ -343,8 +343,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 UserDefaults.standard.set(false,forKey:"resumePhoneSharing")
                 phone.stop(); replyHandler(true,nil)
             case "forgetPhone":
-                for name in ["iphone", "android"] {
-                    let device = support.appendingPathComponent("Phone Identity/\(name).sha256")
+                for name in ["iphone.sha256", "android.sha256", "browsers"] {
+                    let device = support.appendingPathComponent("Phone Identity/\(name)")
                     if fm.fileExists(atPath:device.path) { try fm.removeItem(at:device) }
                 }
                 replyHandler(true,nil)
