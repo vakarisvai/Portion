@@ -78,6 +78,8 @@ Run `node --test tests/planner.test.cjs` for the meal planner. Install `windows/
 
 ## Using Portion
 
+The main navigation has three sections. Choose **Nutrition** to open Product library, Meal builder, Meal history, Balance, or Nutrition assistant. Choose **Weight** or **Workouts** for your training journal.
+
 - **Product library** stores your package price in euros, net weight in grams, and label values per 100 g. Enter label calories when available. Leaving calories blank uses 4 kcal/g for protein and carbohydrate and 9 kcal/g for fat, plus 2 kcal/g for known fiber. Use the digestible carbohydrate amount on an EU label. The four starter products have example prices.
 - **Meal builder** lets you drag sliders or enter exact weights. The initial breakfast is an unsaved example. Give a meal a name and date, then choose **Save meal**.
 - **Meal history** groups saved meals by calendar date, newest first. Select a day to see its meals, then expand a meal to see its ingredients or choose **Edit meal**. Add a forgotten ingredient, change quantities, remove ingredients, or correct the name or date. Choose **Save changes** to update that entry. Library corrections to calories, protein, carbs, fat and fiber apply automatically to past meals, daily goals and assistant reports. Logged weights, prices and micronutrient profiles are retained.

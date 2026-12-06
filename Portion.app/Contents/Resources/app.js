@@ -9,7 +9,7 @@ const rpc = (op,body={}) => {
 };
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 const main=$('main'), dialog=$('dialog');
-let state, page='meal', period=7;
+let state, page='nutrition', period=7;
 const emptyMeal = () => ({rows:[], name:'', date:dateKey()});
 let newMeal = emptyMeal(), editedMeal = null;
 function activeMeal() { return page==='editMeal' ? editedMeal : newMeal; }
@@ -66,12 +66,26 @@ function modal(title,content){
   $('close').onclick=()=>dialog.close();
   if(!dialog.open)dialog.showModal();
 }
+function nutritionView(){
+  main.innerHTML=header('Nutrition')+`<section class="panel nutrition-menu" aria-label="Nutrition tools">
+    <button data-tool="library">Product library</button><button data-tool="meal">Meal builder</button>
+    <button data-tool="history">Meal history</button><button data-tool="goals">Balance</button>
+    <button data-tool="insights">Nutrition assistant</button></section>`;
+  main.querySelectorAll('[data-tool]').forEach(button=>{
+    button.onclick=button.dataset.tool==='goals' ? openProteinPlanner : ()=>navigate(button.dataset.tool);
+  });
+}
 function navigate(next){
   if(page==='editMeal' && next!==page) editedMeal=null;
   page=next;
-  const tab=next==='editMeal'?'history':next;
-  document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.page===tab);if(b.dataset.page===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
-  ({meal:mealView,editMeal:mealView,library:libraryView,history:historyView,goals:goalsView,insights:insightView,weight:weightView,workouts:workoutsView})[page]();
+  const section=next==='weight' || next==='workouts' ? next : 'nutrition';
+  document.querySelectorAll('aside nav button').forEach(button=>{
+    const active=button.dataset.page===section;
+    button.classList.toggle('active',active);
+    if(active)button.setAttribute('aria-current',section===next?'page':'location');
+    else button.removeAttribute('aria-current');
+  });
+  ({nutrition:nutritionView,meal:mealView,editMeal:mealView,library:libraryView,history:historyView,goals:goalsView,insights:insightView,weight:weightView,workouts:workoutsView})[page]();
   window.scrollTo(0,0);
 }
 function addIngredient(product) {
@@ -403,8 +417,8 @@ async function start(){
       newMeal.rows=state.products.slice(0,2).map((p,i)=>p.gramsPerPiece ? {id:p.id,grams:p.gramsPerPiece,pieces:1} : {id:p.id,grams:i===0?50:100});
       newMeal.name='Breakfast';
     }
-    document.querySelectorAll('nav button').forEach(b=>b.onclick=b.dataset.page==='goals'?openProteinPlanner:()=>navigate(b.dataset.page));
-    navigate('meal');
+    document.querySelectorAll('aside nav button').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
+    navigate('nutrition');
     $('refreshJournal').onclick=()=>refreshJournal();
     setInterval(async()=>{
       if(document.hidden||saving||dialog.open||thinking||main.contains(document.activeElement))return;

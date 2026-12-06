@@ -96,7 +96,7 @@ function weightView() {
 function weightForm(entry) {
   modal(entry?'Edit weight':'Log weight',`<form id="weightForm"><div class="fields">
     <label>Date<input type="date" id="weighDate" required value="${esc(entry?.date || dateKey())}" ${entry?'readonly':''}></label>
-    <label>Weight (kg)<input type="number" step="any" min="0" inputmode="decimal" id="weighKg" required></label></div>
+    <label>Weight (kg)<input type="text" inputmode="decimal" id="weighKg" required></label></div>
     <button class="primary">Save weight</button><p class="note" role="status" id="weighStatus"></p></form>`);
   let original;
   function showDay() {
@@ -108,8 +108,9 @@ function weightForm(entry) {
   $('weighDate').onchange=showDay;
   $('weightForm').onsubmit=async event=>{
     event.preventDefault();
-    const date=$('weighDate').value, kg=$('weighKg').valueAsNumber;
-    if (!(kg>0 && Number.isFinite(kg))) { $('weighStatus').textContent='Enter a weight greater than zero.'; return; }
+    const date=$('weighDate').value, text=$('weighKg').value.trim().replace(',','.');
+    const kg=/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(text) ? Number(text) : NaN;
+    if (!(kg>0 && Number.isFinite(kg))) { $('weighStatus').textContent='Enter a positive weight in kilograms, such as 86,3 or 86.3.'; return; }
     try {
       await saveFitnessEntry('weights',{id:date,date,kg},original);
       dialog.close(); weightView(); notify('Weight saved.');

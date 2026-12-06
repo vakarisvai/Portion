@@ -244,22 +244,31 @@ test('the workout editor keeps a draft across reload and finishes through the jo
 test('logging weight updates a selected date without duplicating its measurement', async()=>{
   const results={}, stored={products:[],meals:[],weights:[{id:'2026-12-01',date:'2026-12-01',kg:70}]};
   const get=id=>results[id]??={};
-  const ctx=trainingContext({$:get,state:stored,modal:()=>{},notify:()=>{},dialog:{close(){}}});
+  const ctx=trainingContext({$:get,state:stored,modal:(title,html)=>{
+    assert.match(html,/<input type="text" inputmode="decimal" id="weighKg"/);
+  },notify:()=>{},dialog:{close(){}}});
   ctx.commit=async next=>Object.assign(stored,next);
   ctx.weightView=()=>{};
   ctx.weightForm();
   get('weighDate').value='2026-12-01';
   get('weighDate').onchange();
   assert.equal(get('weighKg').value,70);
-  get('weighKg').valueAsNumber=70.5;
+  get('weighKg').value='70.5';
   await get('weightForm').onsubmit({preventDefault(){}});
   assert.equal(stored.weights.length,1);
   assert.equal(stored.weights[0].kg,70.5);
   get('weighDate').value='2026-12-05';
   get('weighDate').onchange();
-  get('weighKg').valueAsNumber=69.8;
+  for (const invalid of ['86,3.2','abc','0','-1']) {
+    get('weighKg').value=invalid;
+    await get('weightForm').onsubmit({preventDefault(){}});
+    assert.equal(stored.weights.length,1);
+    assert.match(get('weighStatus').textContent,/positive weight/);
+  }
+  get('weighKg').value='86,3';
   await get('weightForm').onsubmit({preventDefault(){}});
   assert.equal(stored.weights.length,2);
+  assert.equal(stored.weights[1].kg,86.3);
 });
 
 test('posterior rotation shares selected exercise sets across templates and skips unchecked sessions',()=>{
@@ -313,4 +322,44 @@ test('finish review saves a mixed selection atomically and leaves history and dr
   assert.equal(saved.exercises.length,2);
   assert.equal(saved.exercises[0].useAsDefault,true);
   assert.equal(saved.exercises[1].useAsDefault,false);
+});
+
+test('main navigation opens Nutrition and routes all five tools within it',async()=>{
+  const dir=path.join(__dirname,'../Portion.app/Contents/Resources');
+  const html=fs.readFileSync(path.join(dir,'index.html'),'utf8');
+  function buttons(markup,attr) {
+    return [...markup.matchAll(new RegExp('<button data-'+attr+'="([^"]+)">','g'))].map(([,id])=>({
+      dataset:{[attr]:id},classList:{toggle(){}},
+      setAttribute(key,value){this[key]=value},removeAttribute(key){delete this[key]}
+    }));
+  }
+  const tabs=buttons(html,'page'), elements={}, get=id=>elements[id]??={};
+  assert.deepEqual(tabs.map(b=>b.dataset.page),['nutrition','weight','workouts']);
+  let tools;
+  get('main').querySelectorAll=()=>tools=buttons(get('main').innerHTML,'tool');
+  const ctx=vm.createContext({document:{getElementById:get,querySelectorAll:()=>tabs,addEventListener(){}},
+    window:{portionPhoneRPC:async({op})=>op==='load'?{version:1,products:[],meals:[]}:null,scrollTo(){}},
+    REFERENCES:[],setInterval(){}});
+  for(const name of ['nutrition','goals','fitness','app'])
+    vm.runInContext(fs.readFileSync(path.join(dir,name+'.js'),'utf8'),ctx);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(tabs[0]['aria-current'],'page');
+  assert.match(get('main').innerHTML,/<h1>Nutrition<\/h1>/);
+  assert.deepEqual(tools.map(b=>b.dataset.tool),['library','meal','history','goals','insights']);
+  const views={library:'libraryView',meal:'mealView',history:'historyView',goals:'goalsView',insights:'insightView',weight:'weightView',workouts:'workoutsView'};
+  let shown;
+  for(const [page,view] of Object.entries(views))ctx[view]=()=>{shown=page};
+  for(const button of tools){
+    button.onclick();
+    assert.equal(shown,button.dataset.tool);
+    assert.equal(tabs[0]['aria-current'],'location');
+    tabs[0].onclick();
+  }
+  assert.equal(vm.runInContext('proteinSuggestionsOpen',ctx),true);
+  for(const button of tabs.slice(1)){
+    button.onclick();
+    assert.equal(shown,button.dataset.page);
+    assert.equal(button['aria-current'],'page');
+    assert.equal(tabs[0]['aria-current'],undefined);
+  }
 });
