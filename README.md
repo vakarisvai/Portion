@@ -1,6 +1,6 @@
 # Portion
 
-Portion is a local meal journal for macOS and Windows. Each desktop account has its own product library, goals, and meals. An iPhone or Android phone can use the full journal in a browser on the same private Wi-Fi. The optional phone apps can also log meals away from home and sync them later.
+Portion is a local meal journal for macOS and Windows. Each desktop account hosts a household journal with a shared product library and separate personal profiles. An iPhone or Android phone can use the full journal in a browser on the same private Wi-Fi. The optional phone apps can also log meals away from home and sync them later.
 
 | Device | Getting started |
 | --- | --- |
@@ -48,7 +48,15 @@ Updates pause if the clone has local source changes or diverging commits. A stan
 
 On either desktop, open **Phone sharing → Start sharing**. Put the phone on the same private Wi-Fi and scan the browser QR code or type the HTTPS address. If the browser asks about the local certificate, verify its SHA-256 fingerprint against **Verify this computer’s certificate** before accepting it. Enter the eight-digit code within five minutes. Keep the computer awake with Portion running.
 
-Both devices use the same journal. Idle screens check for changes about every eight seconds. **Refresh journal** loads changes immediately. If both devices edit the same entry, close the editor, refresh and review it. The computer runs AI requests. To get a fresh pairing code, stop and restart sharing. A paired browser can reconnect at the same address for up to one year, including after sharing or the computer restarts. On iPhone, enter the code from the Home Screen icon you intend to use. Clearing website data or choosing **Forget paired phones** requires a new code. A private IPv4 interface and local TCP port 8742 are required. Guest networks that isolate devices can prevent pairing. macOS uses the Command Line Tools Python and system OpenSSL for its phone listener.
+The paired phone browser opens its assigned profile. Idle screens check for changes about every eight seconds. **Refresh journal** loads changes immediately. If both devices edit the same entry, close the editor, refresh and review it. The computer runs AI requests. To get a fresh pairing code, stop and restart sharing. A paired browser can reconnect at the same address for up to one year, including after sharing or the computer restarts. On iPhone, enter the code from the Home Screen icon you intend to use. Clearing website data or choosing **Forget paired phones** requires a new code. A private IPv4 interface and local TCP port 8742 are required. Guest networks that isolate devices can prevent pairing. macOS uses the Command Line Tools Python and system OpenSSL for its phone listener.
+
+### Two people sharing a laptop
+
+1. On the laptop, click **Profile · My profile → Rename current profile** and enter the name of the person who owns the existing logs. On upgrade, that first profile keeps the previous meals, goals, weight history, templates, workouts and exercise defaults.
+2. With that person selected, open **Phone sharing → Start sharing**. Check the name above the pairing code. Enter the code in their phone browser or Home Screen app. The profile button on the phone shows whose logs it uses.
+3. On the laptop, click **Profile → Add profile**, enter the second person's name, and choose **Create and switch**. Open **Phone sharing → New code for [name]** and pair their phone. If the phone is already paired, tap its profile button to enter the new code.
+4. Use the profile button to switch people on the laptop. Both can add or correct shared products. Meals, daily goals, assistant reports, weigh-ins, workout templates, and exercise history belong to the selected person. Laptop users can switch between all profiles. Each phone browser remembers its own assignment.
+5. Existing browser pairings and offline native apps continue with the first profile. Other household members can use the full journal through the paired browser on home Wi-Fi.
 
 ### Offline logging on iPhone
 

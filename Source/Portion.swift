@@ -3,12 +3,6 @@ import WebKit
 import Metal
 import CoreImage
 
-struct Failure: LocalizedError {
-    let message: String
-    init(_ message: String) { self.message = message }
-    var errorDescription: String? { message }
-}
-
 let fm = FileManager.default
 let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Portion")
 let journal = support.appendingPathComponent("journal.json")
@@ -87,14 +81,14 @@ final class PhoneLink {
     private(set) var details: [String:String] = [:]
     private var started: ((Any?, String?) -> Void)?
 
-    func start(reply: @escaping (Any?, String?) -> Void,
+    func start(profile: String, reply: @escaping (Any?, String?) -> Void,
                handle: @escaping ([String:Any], @escaping (Any?, String?) -> Void) -> Void) throws {
         if !details.isEmpty { reply(details,nil); return }
         guard process == nil else { throw Failure("Sharing is starting.") }
         guard let script = Bundle.main.url(forResource: "phone_server", withExtension: "py") else { throw Failure("Rebuild Portion to restore the phone server.") }
         let task = Process(), requests = Pipe(), responses = Pipe()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        task.arguments = ["-I", "-B", script.path, support.appendingPathComponent("Phone Identity").path]
+        task.arguments = ["-I", "-B", script.path, support.appendingPathComponent("Phone Identity").path, profile]
         task.standardInput = responses
         task.standardOutput = requests
         task.standardError = FileHandle.nullDevice
@@ -119,10 +113,10 @@ final class PhoneLink {
                     DispatchQueue.main.async {
                         guard self.process === task else { return }
                         if let url = packet["url"] as? String, let code = packet["code"] as? String, let fingerprint = packet["fingerprint"] as? String {
-                            self.details = ["url":url,"code":code,"fingerprint":fingerprint]
+                            self.details = ["url":url,"code":code,"fingerprint":fingerprint,"profileId":profile]
                             let pin = fingerprint.replacingOccurrences(of:":",with:"")
                             let link = "portionjournal://pair?address=" + url + "&pin=" + pin + "&code=" + code
-                            for (key, text) in [("qr",url),("iphoneQR",link)] {
+                            for (key, text) in [("qr",url+"/pair"),("iphoneQR",link)] {
                                 let filter = CIFilter(name:"CIQRCodeGenerator")
                                 filter?.setValue(Data(text.utf8), forKey:"inputMessage")
                                 if let img = filter?.outputImage?.transformed(by:CGAffineTransform(scaleX:6,y:6)),
@@ -170,76 +164,12 @@ final class PhoneLink {
     }
 }
 
-// Both devices submit an expected revision. All journal writes run on the main queue.
-func writeJournal(_ message: [String:Any], accepting phoneIDs: [String] = []) throws -> [String:Any] {
-    guard var value = message["state"] as? [String:Any], let products = value["products"] as? [[String:Any]],
-          let meals = value["meals"] as? [[String:Any]], value["version"] as? Int == 1 else { throw Failure("Invalid journal.") }
-    let validID = { (id: Any?) in
-        guard let s = id as? String else { return false }
-        return s.range(of:"^[A-Za-z0-9_-]{1,128}$",options:.regularExpression) != nil
-    }
-    func validProduct(_ product: [String:Any]) -> Bool {
-        guard validID(product["id"]), product["name"] is String else { return false }
-        guard product["fiber"] == nil || product["fiber"] is NSNull || product["fiber"] is NSNumber else { return false }
-        return ["kcal","protein","carbs","fat","price","pack"].allSatisfy { product[$0] is NSNumber }
-            && (product["gramsPerPiece"] == nil || product["gramsPerPiece"] is NSNull || product["gramsPerPiece"] is NSNumber)
-    }
-    guard products.allSatisfy(validProduct), meals.allSatisfy({ meal in
-        guard validID(meal["id"]), meal["name"] is String, meal["date"] is String,
-              let items = meal["items"] as? [[String:Any]] else { return false }
-        return items.allSatisfy { item in
-            guard let product = item["product"] as? [String:Any] else { return false }
-            return validProduct(product) && item["grams"] is NSNumber && (item["pieces"] == nil || item["pieces"] is NSNumber)
-        }
-    }) else { throw Failure("Invalid product or meal.") }
-    if let goals = value["goals"] {
-        guard let g = goals as? [String:Any], g["kcal"] is NSNumber, g["protein"] is NSNumber else { throw Failure("Invalid daily goals.") }
-    }
-    var receipts: [String] = []
-    if fm.fileExists(atPath:journal.path) {
-        guard let current = try JSONSerialization.jsonObject(with:Data(contentsOf:journal)) as? [String:Any] else { throw Failure("Could not read the journal.") }
-        receipts = current["phoneReceipts"] as? [String] ?? []
-        if current["revision"] as? String != message["baseRevision"] as? String {
-            return ["conflict":current]
-        }
-    }
-    value["phoneReceipts"] = receipts + phoneIDs
-    let revision = UUID().uuidString
-    value["revision"] = revision
-    try save(JSONSerialization.data(withJSONObject:value),to:journal)
-    return ["revision":revision]
-}
-
-// Acknowledge and insert in the same journal write. A lost reply can be retried
-// even if the user has since edited or deleted the original meal on the Mac.
-func acceptPhoneMeals(_ message: [String:Any]) throws -> [String:Any] {
-    guard let batch = message["meals"] as? [[String:Any]], batch.count <= 20,
-          var current = try JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as? [String:Any],
-          let existing = current["meals"] as? [[String:Any]], let products = current["products"] as? [[String:Any]]
-    else { throw Failure("Open your journal on the Mac and retry syncing.") }
-    let ids = batch.compactMap { $0["id"] as? String }
-    guard ids.count == batch.count, ids.allSatisfy({ UUID(uuidString:$0) != nil }), Set(ids).count == ids.count
-    else { throw Failure("The phone sent an invalid meal ID.") }
-    let accepted = Set(current["phoneReceipts"] as? [String] ?? [])
-    let fresh = zip(batch,ids).filter { !accepted.contains($0.1) }
-    if !fresh.isEmpty {
-        let existingIDs = Set(existing.compactMap { $0["id"] as? String })
-        guard fresh.allSatisfy({ !existingIDs.contains($0.1) }) else { throw Failure("A meal identifier already exists.") }
-        current["meals"] = fresh.map { $0.0 }.reversed() + existing
-        let result = try writeJournal(["state":current, "baseRevision":current["revision"] ?? NSNull()],
-                                      accepting:fresh.map { $0.1 })
-        guard let revision = result["revision"] else { throw Failure("Journal changed. Retry syncing.") }
-        current["revision"] = revision
-    }
-    return ["accepted":ids, "products":products, "revision":current["revision"] ?? NSNull()]
-}
-
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     var window: NSWindow!
     var view: WKWebView!
     let model = Model()
     let phone = PhoneLink()
-    var journalRevision: String?
+    let household = HouseholdJournal(journal)
     var busy = false
     var checkingUpdate = false
     var installingUpdate = false
@@ -335,7 +265,9 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             switch msg["op"] as? String {
             case "phoneStatus": replyHandler(phone.details,nil)
             case "phoneStart":
-                try phone.start(reply:{ value,error in
+                let profile = msg["profileId"] as? String ?? "default"
+                _ = try household.load(profile)
+                try phone.start(profile:profile,reply:{ value,error in
                     if error == nil { UserDefaults.standard.set(true,forKey:"resumePhoneSharing") }
                     replyHandler(value,error)
                 }) { [weak self] message,reply in self?.handle(message,replyHandler:reply) }
@@ -348,20 +280,14 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                     if fm.fileExists(atPath:device.path) { try fm.removeItem(at:device) }
                 }
                 replyHandler(true,nil)
-            case "phoneMeals":
-                let result = try acceptPhoneMeals(msg)
-                journalRevision = result["revision"] as? String
-                replyHandler(result,nil)
-            case "revision": replyHandler(journalRevision,nil)
-            case "load":
-                if !fm.fileExists(atPath: journal.path) { replyHandler(NSNull(), nil); return }
-                let loaded = try JSONSerialization.jsonObject(with: Data(contentsOf: journal))
-                journalRevision = (loaded as? [String:Any])?["revision"] as? String
-                replyHandler(loaded,nil)
-            case "save":
-                let result = try writeJournal(msg)
-                if let revision = result["revision"] as? String { journalRevision = revision }
-                replyHandler(result,nil)
+            case "profiles": replyHandler(try household.profiles(),nil)
+            case "addProfile", "renameProfile":
+                let existing = msg["op"] as? String == "renameProfile" ? (msg["profileId"] as? String ?? "default") : nil
+                replyHandler(try household.nameProfile(msg["name"] as? String ?? "",existing:existing),nil)
+            case "phoneMeals": replyHandler(try household.acceptPhoneMeals(msg),nil)
+            case "revision": replyHandler(household.revision,nil)
+            case "load": replyHandler(try household.load(msg["profileId"] as? String ?? "default"),nil)
+            case "save": replyHandler(try household.saveJournal(msg),nil)
             case "checkUpdate", "installUpdate":
                 try update(install: msg["op"] as? String == "installUpdate", reply: replyHandler)
             case "restartUpdate":
@@ -412,15 +338,20 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     }
 }
 
-if CommandLine.arguments.contains("--check-model") {
-    DispatchQueue.global().async {
-        do { print(try Model().answer(system:"Answer briefly.",question:"What is two plus two?")); exit(0) }
-        catch { print(error); exit(1) }
+@main
+enum PortionMain {
+    static func main() {
+        if CommandLine.arguments.contains("--check-model") {
+            DispatchQueue.global().async {
+                do { print(try Model().answer(system:"Answer briefly.",question:"What is two plus two?")); exit(0) }
+                catch { print(error); exit(1) }
+            }
+            dispatchMain()
+        }
+        let app = NSApplication.shared
+        let delegate = App()
+        app.setActivationPolicy(.regular)
+        app.delegate = delegate
+        app.run()
     }
-    dispatchMain()
 }
-let app = NSApplication.shared
-let delegate = App()
-app.setActivationPolicy(.regular)
-app.delegate = delegate
-app.run()

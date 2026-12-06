@@ -56,8 +56,36 @@ class Journal:
             self.state = json.loads(path.read_bytes())
         except FileNotFoundError:
             self.state = None
-        if self.state is not None:
+        if self.state is not None and not isinstance(self.state,dict):
+            raise ValueError("Invalid journal.")
+        if self.state is not None and self.state.get("version") == 1:
             self.validate(self.state)
+            migrated = self.household(self.state)
+            atomic_write(self.path, json.dumps(migrated, allow_nan=False).encode())
+            self.state = migrated
+        if self.state is not None and (self.state.get("version") != 2 or not isinstance(self.state.get("profiles"),dict)):
+            raise ValueError("Unsupported household journal.")
+
+    @staticmethod
+    def personal(view):
+        return {k:v for k,v in view.items() if k not in
+                ("version","products","revision","profileId","profileName","profiles")}
+
+    @classmethod
+    def household(cls, view):
+        return dict(version=2, products=view["products"], revision=view.get("revision"),
+                    profiles={"default":{"name":"My profile","journal":cls.personal(view)}})
+
+    def view(self, profile):
+        if self.state is None:
+            if profile != "default":
+                raise ValueError("Unknown profile.")
+            return None
+        member = self.state["profiles"].get(profile)
+        if member is None:
+            raise ValueError("Unknown profile.")
+        return dict(member["journal"], version=1, products=self.state["products"], revision=self.state["revision"],
+                    profileId=profile, profileName=member["name"])
 
     @staticmethod
     def validate(state):
@@ -69,16 +97,39 @@ class Journal:
                 all(number(state["goals"].get(k)) for k in ("kcal","protein"))):
             raise ValueError("Invalid goals.")
 
-    def write(self, state, receipts):
-        next_state = dict(state, phoneReceipts=receipts, revision=str(uuid.uuid4()))
+    def persist(self, household):
+        next_state = dict(household, revision=str(uuid.uuid4()))
         atomic_write(self.path, json.dumps(next_state, allow_nan=False).encode())
         self.state = next_state
         return next_state["revision"]
 
+    def write(self, state, receipts, profile):
+        household = self.state or self.household(state)
+        profiles = dict(household["profiles"])
+        profiles[profile] = dict(profiles[profile], journal=dict(self.personal(state), phoneReceipts=receipts))
+        return self.persist(dict(household, products=state["products"], profiles=profiles))
+
     def handle(self, msg):
         with self.lock:
-            state = self.state
+            profile = msg.get("profileId","default")
+            state = self.view(profile)
             op = msg.get("op")
+            if op in ("addProfile","renameProfile","profiles") and state is None:
+                raise ValueError("Open your journal first.")
+            if op == "profiles":
+                return [{"id":k,"name":v["name"]} for k,v in self.state["profiles"].items()]
+            if op in ("addProfile","renameProfile"):
+                name = msg.get("name")
+                if not isinstance(name,str) or not 1 <= len(name.strip()) <= 60:
+                    raise ValueError("Enter a profile name of up to 60 characters.")
+                name = name.strip()
+                profiles = dict(self.state["profiles"])
+                target = str(uuid.uuid4()) if op == "addProfile" else profile
+                if any(k != target and v["name"].casefold()==name.casefold() for k,v in profiles.items()):
+                    raise ValueError("Choose a different profile name.")
+                profiles[target] = dict(profiles.get(target, {"journal":{"meals":[]}}), name=name)
+                self.persist(dict(self.state, profiles=profiles))
+                return target
             if op == "load":
                 return state
             if op == "revision":
@@ -86,9 +137,11 @@ class Journal:
             receipts = (state or {}).get("phoneReceipts", [])
             if op == "save":
                 self.validate(msg.get("state"))
+                if msg["state"].get("profileId","default") != profile:
+                    raise ValueError("Reopen the journal for this profile.")
                 if state and msg.get("baseRevision") != state.get("revision"):
                     return {"conflict":state}
-                return {"revision":self.write(msg["state"], receipts)}
+                return {"revision":self.write(msg["state"], receipts, profile)}
             if op != "phoneMeals" or state is None:
                 raise ValueError("Open the desktop journal before syncing a phone.")
             batch = msg.get("meals")
@@ -103,5 +156,5 @@ class Journal:
                 existing = {m["id"] for m in state["meals"]}
                 if any(m["id"] in existing for m in fresh):
                     raise ValueError("Meal identifier already exists.")
-                self.write(dict(state, meals=list(reversed(fresh))+state["meals"]), receipts+[m["id"] for m in fresh])
+                self.write(dict(state, meals=list(reversed(fresh))+state["meals"]), receipts+[m["id"] for m in fresh], profile)
             return {"products":self.state["products"],"accepted":ids,"revision":self.state.get("revision")}

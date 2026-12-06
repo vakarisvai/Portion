@@ -119,17 +119,20 @@ function weightForm(entry) {
 }
 
 let trainingTab='workouts', selectedLift='', workoutDraft=null;
-const workoutDraftKey='portion.workout.draft.v1';
+function workoutDraftKey() {
+  const profile=state?.profileId || 'default';
+  return profile==='default' ? 'portion.workout.draft.v1' : 'portion.workout.draft.v1.'+profile;
+}
 function rememberWorkout(draft) {
   workoutDraft=draft;
   try {
-    if (draft) localStorage.setItem(workoutDraftKey,JSON.stringify(draft));
-    else localStorage.removeItem(workoutDraftKey);
+    if (draft) localStorage.setItem(workoutDraftKey(),JSON.stringify(draft));
+    else localStorage.removeItem(workoutDraftKey());
   } catch {}
 }
 function currentDraft() {
   if (!workoutDraft) {
-    try { workoutDraft=JSON.parse(localStorage.getItem(workoutDraftKey)); } catch {}
+    try { workoutDraft=JSON.parse(localStorage.getItem(workoutDraftKey())); } catch {}
   }
   return workoutDraft;
 }

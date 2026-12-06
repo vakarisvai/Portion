@@ -135,7 +135,9 @@ class Handler(BaseHTTPRequestHandler):
         record = self.browser_record(token)
         try:
             record.parent.mkdir(mode=0o700, exist_ok=True)
-            record.touch(mode=0o600, exist_ok=False)
+            with tempfile.NamedTemporaryFile(dir=record.parent, delete=False, mode="w") as out:
+                out.write(self.server.pairing_profile)
+            os.replace(out.name,record)
         except OSError:
             return self.answer(503, {"error":"Could not save this browser pairing on the computer. Try again."})
         self.server.code = None
@@ -143,22 +145,27 @@ class Handler(BaseHTTPRequestHandler):
                   "Secure; HttpOnly; SameSite=Lax; Path=/")
         self.send(200, b'{}', cookie=cookie)
 
-    def authenticated(self):
+    def browser_profile(self):
         cookies = SimpleCookie()
         try:
             cookies.load(self.headers.get("Cookie", ""))
             supplied = cookies["__Host-portion"].value
             if not re.fullmatch(r"[A-Za-z0-9_-]{43}", supplied):
-                return False
-            return self.browser_record(supplied).stat().st_mtime + BROWSER_LIFETIME > time.time()
+                return None
+            with self.browser_record(supplied).open() as record:
+                if os.fstat(record.fileno()).st_mtime + BROWSER_LIFETIME > time.time():
+                    return record.read() or "default"  # Empty records are pre-profile pairings.
         except (CookieError, KeyError, ValueError, TypeError, OSError):
-            return False
+            return None
+
+    def authenticated(self):
+        return self.browser_profile() is not None
 
     def do_GET(self):
         if self.headers.get("Host") != self.server.authority:
             return self.send(403)
-        if self.path == "/":
-            if not self.authenticated():
+        if self.path in {"/", "/pair"}:
+            if self.path == "/pair" or not self.authenticated():
                 return self.send(200, (ROOT/"pair.html").read_bytes(), "text/html; charset=utf-8")
             page = (ROOT/"index.html").read_text(encoding="utf-8").replace("connect-src 'none'", "connect-src 'self'")
             page = page.replace('<script src="foods.js">', '<script src="phone-client.js"></script><script src="foods.js">')
@@ -175,7 +182,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403)
         if self.path not in {"/pair", "/rpc", "/iphone/pair", "/iphone/sync", "/android/pair", "/android/sync"}:
             return self.send(404)
-        if self.path == "/rpc" and not self.authenticated():
+        profile = self.browser_profile() if self.path == "/rpc" else None
+        if self.path == "/rpc" and profile is None:
             return self.answer(401, {"error":"Pair this browser with your computer again."})
         device_file = self.server.device_file
         if self.path.startswith("/android/"):
@@ -210,6 +218,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.answer(403, {"error":"Check the pairing code shown on the computer."})
                 if self.path == "/pair":
                     return self.pair_browser()
+                if self.server.pairing_profile != "default":
+                    return self.answer(403, {"error":"Use the browser for this profile."})
                 self.server.code = None
                 if self.path in {"/iphone/pair", "/android/pair"}:
                     token = secrets.token_urlsafe(32)
@@ -222,6 +232,10 @@ class Handler(BaseHTTPRequestHandler):
             data = {"op":"phoneMeals", "meals":data.get("meals")}
         elif not isinstance(data.get("op"), str) or data["op"] not in OPERATIONS:
             return self.send(403)
+        else:
+            if data.get("expectedProfile",profile) != profile:
+                return self.answer(409, {"profileChanged":True})
+            data["profileId"] = profile
         try:
             reply = self.server.bridge.request(data)
             self.answer(400 if "error" in reply else 200, reply)
@@ -229,7 +243,7 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(503, {"error":"The computer did not respond. Refresh before retrying."})
 
 
-def start_server(host, directory, identity, bridge):
+def start_server(host, directory, identity, bridge, profile="default"):
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain(identity)
@@ -250,6 +264,7 @@ def start_server(host, directory, identity, bridge):
     server.deadline = time.monotonic() + 300
     server.attempts = 0
     server.guard = threading.Lock()
+    server.pairing_profile = profile
     server.bridge = bridge
     return server
 
@@ -258,8 +273,8 @@ def main():
     directory = Path(sys.argv[1])
     host = lan_address()
     identity, digest = certificate(directory, host)
-    with start_server(host, directory, identity, Bridge()) as server:
-        print(json.dumps({"url":"https://"+server.authority, "code":server.code, "fingerprint":digest}), flush=True)
+    with start_server(host, directory, identity, Bridge(), sys.argv[2]) as server:
+        print(json.dumps({"url":"https://"+server.authority, "code":server.code, "fingerprint":digest,"profileId":server.pairing_profile}), flush=True)
         threading.Thread(target=server.bridge.receive, daemon=True).start()
         server.serve_forever()
 

@@ -5,6 +5,7 @@
     catch{throw Error('Cannot reach the computer. Check Wi-Fi and that Portion is open. Refresh before retrying a save.')}
     if(response.status===401){location.reload();throw Error('Pair again to reconnect.')}
     const result=await response.json();
+    if(response.status===409 && result.profileChanged){location.reload();throw Error('Opening the newly paired profile.')}
     if(!response.ok)throw Error(result.error||'The computer could not complete this request.');
     return result;
   };

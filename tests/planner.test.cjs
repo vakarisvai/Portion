@@ -363,3 +363,54 @@ test('main navigation opens Nutrition and routes all five tools within it',async
     assert.equal(tabs[0]['aria-current'],undefined);
   }
 });
+
+test('workout drafts survive profile changes without sharing local sets',()=>{
+  const storage=new Map();
+  const forProfile=profileId=>trainingContext({state:{profileId},localStorage:{
+    getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)}});
+  storage.set('portion.workout.draft.v1',JSON.stringify({name:'Existing draft'}));
+  const other=forProfile('sister');
+  assert.equal(other.currentDraft(),null);
+  other.rememberWorkout({name:'Sister workout'});
+  assert.equal(forProfile('default').currentDraft().name,'Existing draft');
+  assert.equal(forProfile('sister').currentDraft().name,'Sister workout');
+});
+
+test('desktop selection scopes journal requests and each phone uses its assigned profile',async()=>{
+  const dir=path.join(__dirname,'../Portion.app/Contents/Resources');
+  const storage=new Map(), people=[{id:'default',name:'Sister'},{id:'second',name:'Boyfriend'}];
+  async function launch(phone){
+    const elements={}, get=id=>elements[id]??={querySelectorAll:()=>[]};
+    const requests=[];
+    const bridge=async msg=>{
+      requests.push(msg);
+      if(msg.op==='profiles')return [...people];
+      if(msg.op==='load'){
+        const person=phone?people[0]:people.find(p=>p.id===msg.profileId);
+        return {version:1,profileId:person.id,profileName:person.name,products:[],meals:[],revision:'r'};
+      }
+      return null;
+    };
+    const location={reload(){this.reloaded=true},assign(url){this.url=url}};
+    const ctx=vm.createContext({document:{getElementById:get,querySelectorAll:()=>[],addEventListener(){}},
+      window:{[phone?'portionPhoneRPC':'portionDesktopRPC']:bridge,scrollTo(){}},location,
+      REFERENCES:[],setInterval(){},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});
+    for(const name of ['nutrition','goals','fitness','app'])vm.runInContext(fs.readFileSync(path.join(dir,name+'.js'),'utf8'),ctx);
+    await new Promise(resolve=>setImmediate(resolve));
+    return {get,ctx,location,requests};
+  }
+  const first=await launch(false);
+  assert.match(first.get('profileButton').textContent,/Sister/);
+  first.ctx.modal=()=>{};
+  await first.ctx.openProfiles();
+  first.get('chooseProfile').onchange({target:{value:'second'}});
+  assert.equal(first.location.reloaded,true);
+  const second=await launch(false);
+  assert.equal(second.requests[0].profileId,'second');
+  assert.match(second.get('profileButton').textContent,/Boyfriend/);
+  const mobile=await launch(true);
+  assert.equal(mobile.requests[0].profileId,undefined);
+  assert.match(mobile.get('phoneProfile').textContent,/Sister/);
+  mobile.get('phoneProfile').onclick();
+  assert.equal(mobile.location.url,'/pair');
+});
