@@ -25,3 +25,9 @@ aside{overflow-y:auto}
 @media(max-width:680px){nav{flex-wrap:wrap}#trainingForm input,#startTraining select,#weightForm input,#liftChoice{font-size:16px;min-height:44px}#trainingForm button,.training-tabs button{min-height:44px}}
 
 .default-choice{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 0}.default-choice input{width:20px;height:20px;flex-shrink:0}.default-choice small{display:block;font-weight:400}
+
+.nutrition-menu{display:grid;max-width:640px;padding-block:4px}
+.nutrition-menu button{display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:12px 8px;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0}
+.nutrition-menu button:last-child{border-bottom:0}
+.nutrition-menu button:hover{background:#e8eddf}
+.nutrition-menu button::after{content:"";width:7px;height:7px;margin-right:5px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
