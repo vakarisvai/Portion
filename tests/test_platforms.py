@@ -56,7 +56,7 @@ class PlatformTests(unittest.TestCase):
         self.host.devices.mkdir()
         self.lan = SimpleNamespace(authority="192.168.1.15:8742",guard=threading.Lock(),
             device_file=self.host.devices/"iphone.sha256",journal_id="test",
-            attempts=0,code="12345678",deadline=time.monotonic()+300,bridge=self.host)
+            pairing_profile="default",attempts=0,code="12345678",deadline=time.monotonic()+300,bridge=self.host)
         response,_=exchange(host.DesktopPage,self.desktop,"/open/launch")
         self.assertEqual(response.status,303)
         self.cookie=response.getheader("Set-Cookie").split(";")[0]
@@ -143,6 +143,80 @@ class PlatformTests(unittest.TestCase):
         self.desktop_op("forgetPhone")
         for platform,token in credentials.items():
             self.assertEqual(exchange(phone.Handler,self.lan,"/"+platform+"/sync",{"meals":[]},token=token)[0].status,401)
+
+    def test_household_migrates_all_legacy_data_and_survives_restart(self):
+        old = dict(INITIAL, revision="v1", meals=[{"id":"breakfast","name":"Breakfast","date":"2026-12-01",
+                   "items":[{"product":FOOD,"grams":40}]}], goals={"kcal":2200,"protein":100},
+                   weights=[{"id":"2026-12-01","date":"2026-12-01","kg":68}],
+                   templates=[{"id":"t","name":"Push"}], workouts=[{"id":"w","name":"Push"}], phoneReceipts=["prior"])
+        path = self.directory/"journal.json"
+        path.write_text(json.dumps(old))
+        self.host.journal = host.Journal(path)
+        first = self.desktop_op("load")
+        self.assertEqual({key:first[key] for key in old},old)
+        self.desktop_op("renameProfile", name="Sister")
+        other = self.desktop_op("addProfile", name="Boyfriend")
+        self.host.journal = host.Journal(path)
+        self.assertEqual(len(self.desktop_op("profiles")),2)
+        second = self.desktop_op("load",profileId=other)
+        self.assertEqual(second["products"],old["products"])
+        self.assertEqual(second["meals"],[])
+        for key in ("goals","weights","templates","workouts","phoneReceipts"):
+            self.assertNotIn(key,second)
+        self.assertEqual(self.desktop_op("load")["profileName"],"Sister")
+
+    def test_two_browser_profiles_concurrent_logs_and_shared_library(self):
+        from concurrent.futures import ThreadPoolExecutor
+        second = self.desktop_op("addProfile",name="Second")
+        cookies = {}
+        for profile in ("default",second):
+            self.lan.pairing_profile = profile
+            self.lan.code = "12345678"
+            response,_ = exchange(phone.Handler,self.lan,"/pair",{"code":"12345678","profileId":"ignored"})
+            self.assertEqual(response.status,200)
+            cookies[profile] = response.getheader("Set-Cookie").split(";")[0]
+        def call(profile,op,**args):
+            response,data = exchange(phone.Handler,self.lan,"/rpc",dict(op=op,**args),cookie=cookies[profile])
+            self.assertEqual(response.status,200,data)
+            return json.loads(data)["value"]
+        initial = {p:call(p,"load",profileId="override") for p in cookies}
+        barrier = threading.Barrier(2)
+        def record(profile):
+            view = initial[profile]
+            self.assertEqual(view["profileId"],profile)
+            personal = dict(meals=[{"id":"lunch","date":"2026-12-06","name":profile,"items":[]}],
+                weights=[{"id":"2026-12-06","kg":60 if profile=="default" else 86}],
+                templates=[{"id":"push","name":profile}],workouts=[{"id":"session","name":profile}])
+            barrier.wait(timeout=5)
+            response = call(profile,"save",state=dict(view,**personal),baseRevision=view["revision"])
+            if "conflict" in response:
+                fresh = response["conflict"]
+                self.assertEqual(fresh["meals"],[])
+                self.assertEqual(fresh["profileId"],profile)
+                self.assertIn("revision",call(profile,"save",state=dict(fresh,**personal),baseRevision=fresh["revision"]))
+                return 1
+            return 0
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(pool.map(record,cookies)),1)
+        first = call("default","load")
+        products = [dict(FOOD,name="Shared oats")]
+        call("default","save",state=dict(first,products=products),baseRevision=first["revision"])
+        for p in cookies:
+            view = call(p,"load")
+            self.assertEqual(view["meals"][0]["name"],p)
+            self.assertEqual(view["weights"][0]["kg"],60 if p=="default" else 86)
+            self.assertEqual(view["templates"][0]["name"],p)
+            self.assertEqual(view["workouts"][0]["name"],p)
+            self.assertEqual(view["products"],products)
+            self.assertNotIn("profiles",view)
+        for op in ("profiles","renameProfile","addProfile","phoneStart"):
+            self.assertEqual(exchange(phone.Handler,self.lan,"/rpc",{"op":op},cookie=cookies[second])[0].status,403)
+        stale,_ = exchange(phone.Handler,self.lan,"/rpc",dict(op="revision",expectedProfile="default"),cookie=cookies[second])
+        self.assertEqual(stale.status,409)
+        forged = dict(call(second,"load"),profileId="default")
+        self.assertEqual(exchange(phone.Handler,self.lan,"/rpc",dict(op="save",state=forged,
+            baseRevision=forged["revision"]),cookie=cookies[second])[0].status,400)
+        self.assertIn(b'Pair with Portion',exchange(phone.Handler,self.lan,"/pair",cookie=cookies[second])[1])
 
     def test_atomic_save_failure_leaves_previous_revision(self):
         before=self.desktop_op("load")

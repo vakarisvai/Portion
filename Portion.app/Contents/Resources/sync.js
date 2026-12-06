@@ -31,6 +31,10 @@ function mergeJournal(base,proposed,current){
   return merged;
 }
 function applyJournal(latest){
+  if(state && (state.profileId || 'default')!==(latest.profileId || 'default')){
+    location.reload();
+    throw Error('Your phone pairing changed. Opening the paired profile.');
+  }
   const library=new Map(latest.products.map(p=>[p.id,p]));
   for(const editor of [newMeal,editedMeal]){
     if(!editor)continue;

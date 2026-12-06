@@ -31,3 +31,8 @@ aside{overflow-y:auto}
 .nutrition-menu button:last-child{border-bottom:0}
 .nutrition-menu button:hover{background:#e8eddf}
 .nutrition-menu button::after{content:"";width:7px;height:7px;margin-right:5px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+
+.profile-button,#phoneProfile{margin:0 6px 12px;overflow-wrap:anywhere}
+.profile-button{text-align:left}
+#phoneProfile{font-size:14px}
+@media(max-width:680px){.profile-button,#phoneProfile{align-self:flex-start;margin:0}}

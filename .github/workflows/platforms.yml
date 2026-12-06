@@ -36,5 +36,6 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - run: swiftc Source/HouseholdJournal.swift tests/HouseholdTests.swift -o "$RUNNER_TEMP/household-tests" && "$RUNNER_TEMP/household-tests"
       - run: ./build.command
       - run: xcodebuild -project iPhone/Portion.xcodeproj -target Portion -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build

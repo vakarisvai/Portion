@@ -84,7 +84,7 @@ class Host:
         self.server = None
         self.info = {}
 
-    def sharing(self, op):
+    def sharing(self, op, profile="default"):
         with self.lock:
             if op == "forgetPhone":
                 for name in ("iphone","android"):
@@ -98,13 +98,14 @@ class Host:
                 self.close()
                 return True
             if op == "phoneStart" and not self.server:
+                self.journal.handle({"op":"load","profileId":profile})
                 host = private_address()
                 path, pin = identity(self.devices,host)
-                server = phone.start_server(host,self.devices,path,self)
+                server = phone.start_server(host,self.devices,path,self,profile)
                 try:
                     url = "https://"+server.authority
                     link = "portionjournal://pair?address="+url+"&pin="+pin.replace(":","")+"&code="+server.code
-                    info = dict(url=url,code=server.code,fingerprint=pin,qr=qr(url),iphoneQR=qr(link))
+                    info = dict(url=url,profileId=profile,code=server.code,fingerprint=pin,qr=qr(url+"/pair"),iphoneQR=qr(link))
                     atomic_write(self.directory/"sharing-enabled", b"1")
                     threading.Thread(target=server.serve_forever,daemon=True).start()
                     self.server, self.info = server, info
@@ -122,7 +123,7 @@ class Host:
     def dispatch(self, msg):
         op = msg.get("op")
         if op in ("phoneStart","phoneStatus","phoneStop","forgetPhone"):
-            return self.sharing(op)
+            return self.sharing(op,msg.get("profileId","default"))
         if op in ("downloadCatalog","catalog"):
             path = self.directory/"reference.json"
             if op == "catalog":

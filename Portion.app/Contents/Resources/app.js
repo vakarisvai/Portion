@@ -3,9 +3,19 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const money = v => new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR'}).format(v);
 const fmt = v => new Intl.NumberFormat('en-GB',{maximumFractionDigits:2}).format(v);
+// Each desktop tab keeps its own selection. On phones the server selects the
+// profile from the pairing credential on every request.
+let desktopProfile='default';
+if (!window.portionPhoneRPC) {
+  try { desktopProfile=sessionStorage.getItem('portion.selectedProfile') || 'default'; }
+  catch { if(window.name?.startsWith('portion-profile:')) desktopProfile=window.name.slice(15); }
+}
 const rpc = (op,body={}) => {
   const bridge=window.portionDesktopRPC || window.portionPhoneRPC;
-  return bridge ? bridge({op,...body}) : window.webkit.messageHandlers.portion.postMessage({op,...body});
+  const message={op,...body};
+  if(!window.portionPhoneRPC) message.profileId=desktopProfile;
+  else if(state) message.expectedProfile=state.profileId || 'default';
+  return bridge ? bridge(message) : window.webkit.messageHandlers.portion.postMessage(message);
 };
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 const main=$('main'), dialog=$('dialog');
@@ -66,6 +76,41 @@ function modal(title,content){
   $('close').onclick=()=>dialog.close();
   if(!dialog.open)dialog.showModal();
 }
+function showProfileLabel(){
+  const phone=Boolean(window.portionPhoneRPC);
+  const control=$(phone?'phoneProfile':'profileButton');
+  control.hidden=false;
+  control.textContent='Profile · '+(state?.profileName || 'My profile');
+  control.onclick=phone ? ()=>location.assign('/pair') : ()=>openProfiles().catch(error=>notify(error.message));
+}
+function selectProfile(id){
+  // Reload to release open editors, assistant conversations and pending refreshes.
+  try { sessionStorage.setItem('portion.selectedProfile',id); }
+  catch { window.name='portion-profile:'+id; }
+  location.reload();
+}
+async function openProfiles(){
+  if(saving || thinking || downloading){notify('Wait for the current operation to finish.');return}
+  const profiles=await rpc('profiles');
+  profiles.sort((a,b)=>a.name.localeCompare(b.name));
+  modal('Household profiles',`<label class="gap">Use on this laptop<select id="chooseProfile">
+    ${profiles.map(p=>`<option value="${esc(p.id)}" ${p.id===desktopProfile?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
+    <div class="actions gap"><button id="newProfile">Add profile</button><button id="renameProfile">Rename current profile</button></div>`);
+  $('chooseProfile').onchange=e=>selectProfile(e.target.value);
+  $('newProfile').onclick=()=>nameProfile(false);
+  $('renameProfile').onclick=()=>nameProfile(true);
+}
+function nameProfile(rename){
+  modal(rename?'Rename profile':'Add profile',`<form id="memberForm"><label class="gap">Name
+    <input id="memberName" required maxlength="60" value="${rename?esc(state.profileName || 'My profile'):''}"></label>
+    <button class="primary gap" type="submit">${rename?'Save name':'Create and switch'}</button><p class="note" role="status" id="memberStatus"></p></form>`);
+  $('memberForm').onsubmit=async event=>{
+    event.preventDefault();
+    const button=event.target.querySelector('button');button.disabled=true;
+    try{selectProfile(await rpc(rename?'renameProfile':'addProfile',{name:$('memberName').value.trim()}))}
+    catch(error){$('memberStatus').textContent=error.message;button.disabled=false}
+  };
+}
 function nutritionView(){
   main.innerHTML=header('Nutrition')+`<section class="panel nutrition-menu" aria-label="Nutrition tools">
     <button data-tool="library">Product library</button><button data-tool="meal">Meal builder</button>
@@ -78,6 +123,7 @@ function nutritionView(){
 function navigate(next){
   if(page==='editMeal' && next!==page) editedMeal=null;
   page=next;
+  showProfileLabel();
   const section=next==='weight' || next==='workouts' ? next : 'nutrition';
   document.querySelectorAll('aside nav button').forEach(button=>{
     const active=button.dataset.page===section;
@@ -409,7 +455,12 @@ function insightView(){
 }
 async function start(){
   try{
-    const existing=await rpc('load');
+    let existing;
+    try{existing=await rpc('load')}
+    catch(error){
+      if(desktopProfile==='default' || error.message!=='Unknown profile.') throw error;
+      selectProfile('default');return;
+    }
     if(existing && (existing.version!==1||!Array.isArray(existing.products)||!Array.isArray(existing.meals)))throw Error('This journal format cannot be opened.');
     state=existing||initialState();
     if(!existing)await commit(state);
