@@ -93,6 +93,11 @@ function weightView() {
   main.querySelectorAll('[data-measure]').forEach(button=>button.onclick=()=>weightForm(entries.find(e=>e.id===button.dataset.measure)));
 }
 
+function parseKilograms(value) {
+  const text=String(value).trim().replace(',','.');
+  return /^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(text) ? Number(text) : NaN;
+}
+
 function weightForm(entry) {
   modal(entry?'Edit weight':'Log weight',`<form id="weightForm"><div class="fields">
     <label>Date<input type="date" id="weighDate" required value="${esc(entry?.date || dateKey())}" ${entry?'readonly':''}></label>
@@ -108,8 +113,7 @@ function weightForm(entry) {
   $('weighDate').onchange=showDay;
   $('weightForm').onsubmit=async event=>{
     event.preventDefault();
-    const date=$('weighDate').value, text=$('weighKg').value.trim().replace(',','.');
-    const kg=/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(text) ? Number(text) : NaN;
+    const date=$('weighDate').value, kg=parseKilograms($('weighKg').value);
     if (!(kg>0 && Number.isFinite(kg))) { $('weighStatus').textContent='Enter a positive weight in kilograms, such as 86,3 or 86.3.'; return; }
     try {
       await saveFitnessEntry('weights',{id:date,date,kg},original);
@@ -186,7 +190,7 @@ function removeLiftButton(action,label,disabled=false) {
 
 function setFields(set,i,template,onlySet) {
   return `<div class="set-inputs" data-set="${i}"><strong>Set ${i+1}</strong>
-      ${template?'':`<label>kg<input type="number" step="any" min="0" inputmode="decimal" required data-field="kg" value="${esc(set.kg)}"></label>`}
+      ${template?'':`<label>kg<input type="text" inputmode="decimal" required data-field="kg" value="${esc(set.kg)}"></label>`}
       <label>Reps<input type="number" step="1" min="1" inputmode="numeric" required data-field="reps" value="${esc(set.reps)}"></label>
       ${removeLiftButton('removeSet','Remove set '+(i+1),onlySet)}</div>`;
 }
@@ -269,7 +273,16 @@ function trainingEditor(draft, template, original) {
       status.textContent='Enter a name and at least one named exercise.';return;
     }
     const exercises=draft.exercises.map(e=>({id:e.id,name:e.name.trim(),sets:e.sets.map(s=>
-      template?{reps:Number(s.reps)}:{kg:Number(s.kg),reps:Number(s.reps)})}));
+      template?{reps:Number(s.reps)}:{kg:parseKilograms(s.kg),reps:Number(s.reps)})}));
+    if (!template) {
+      for (const [i,exercise] of exercises.entries()) {
+        const index=exercise.sets.findIndex(set=>!Number.isFinite(set.kg));
+        if (index===-1) continue;
+        status.textContent=`${exercise.name}, set ${index+1}: enter a weight in kg, such as 27,5 or 27.5. Use 0 for bodyweight.`;
+        list.querySelector(`[data-exercise="${i}"] [data-set="${index}"] [data-field="kg"]`).focus();
+        return;
+      }
+    }
     const entry={...draft,name:draft.name.trim(),exercises};
     if (!template) return reviewWorkout(draft,entry);
     entry.version=uid();

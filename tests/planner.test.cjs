@@ -222,22 +222,35 @@ test('the workout editor keeps a draft across reload and finishes through the jo
     return ctx;
   };
   const ctx=make();
-  let draft=ctx.workoutFrom(null,[]);
+  const template={id:'push',name:'Push',exercises:[{id:'p',name:'Press',sets:[{reps:9}]}]};
+  let draft=ctx.workoutFrom(template,[]);
   ctx.trainingEditor(draft,false);
-  const field=(key,value)=>({value,dataset:{field:key},closest:()=>({dataset:{exercise:'0',set:'0'}})});
-  for(const [key,value] of [['exerciseName','Press'],['kg','22.5'],['reps','9']]) {
-    get('trainingForm').oninput({target:field(key,value)});
-  }
+  assert.match(get('exerciseList').innerHTML,/<input type="text" inputmode="decimal" required data-field="kg"/);
+  const kgField={value:'27,5',dataset:{field:'kg'},closest:()=>({dataset:{exercise:'0',set:'0'}})};
+  get('trainingForm').oninput({target:kgField});
   const reloaded=make();
   draft=reloaded.currentDraft();
-  assert.equal(draft.exercises[0].sets[0].kg,'22.5');
+  assert.equal(draft.exercises[0].sets[0].kg,'27,5');
+  draft.exercises[0].sets.push({kg:'27.5',reps:8},{kg:0,reps:7});
   reloaded.trainingEditor(draft,false);
+  let focused;
+  get('exerciseList').querySelector=selector=>({focus:()=>{focused=selector}});
+  for(const invalid of ['','-1','27,5.1','abc','9'.repeat(310)]){
+    draft.exercises[0].sets[1].kg=invalid;
+    await get('trainingForm').onsubmit({preventDefault(){}});
+    assert.match(get('trainingStatus').textContent,/Press, set 2/);
+    assert.match(focused,/data-set="1"/);
+    assert.equal(get('reviewWorkout').onsubmit,undefined);
+  }
+  draft.exercises[0].sets[1].kg='27.5';
   await get('trainingForm').onsubmit({preventDefault(){}});
   assert.equal(journal.workouts,undefined);
   await get('reviewWorkout').onsubmit({preventDefault(){}});
-  assert.equal(journal.workouts[0].exercises[0].useAsDefault,false);
-  assert.equal(journal.workouts[0].exercises[0].sets[0].kg,22.5);
-  assert.equal(journal.workouts[0].exercises[0].sets[0].reps,9);
+  const exercise=journal.workouts[0].exercises[0];
+  assert.equal(exercise.useAsDefault,true);
+  assert.deepEqual(structuredClone(exercise.sets),[{kg:27.5,reps:9},{kg:27.5,reps:8},{kg:0,reps:7}]);
+  assert.equal(reloaded.workoutFrom(template,journal.workouts).exercises[0].sets[0].kg,27.5);
+  assert.equal(reloaded.exerciseProgress(journal.workouts,'Press')[0].kg,27.5);
   assert.equal(storage.size,0);
 });
 
